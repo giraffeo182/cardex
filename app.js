@@ -6,8 +6,12 @@
  * background.
  *
  * Pages live in the address's #: #/sets, #/set/<slug>, #/dex, #/mon/<number>,
- * #/search, and ?c=<TCGplayer id> for a card's close-up, so the phone's back
- * button does what you'd expect.
+ * #/search, #/col, and ?c=<TCGplayer id> for a card's close-up, so the
+ * phone's back button does what you'd expect.
+ *
+ * The collection is kept on the phone and, once signed in, synced with
+ * collection.json in PokeSniper: the same list the dashboard's Card Counter
+ * shows, {"show_pct": 80, "cards": [{"key", "qty", "paid"}]}, newest first.
  */
 "use strict";
 
@@ -19,8 +23,9 @@ const DATA_CACHE = "cardex-data";
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const fold = s => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[’`]/g, "'").toLowerCase();
+const fold = s => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2019`]/g, "'").toLowerCase();
 const money = v => v == null ? "—" : "$" + v.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const signed = v => v == null ? "—" : `${v > 0.004 ? "+" : v < -0.004 ? "−" : ""}${money(Math.abs(v))}`;
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 const store = {
   get(k, d) { try { const v = localStorage.getItem("cardex." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -38,6 +43,8 @@ const ICON = {
   x: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
   prev: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>`,
   next: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
 };
 
 // Rarities in the order a collector climbs them, for the filter chips; the
@@ -55,6 +62,7 @@ const SORTS = {
   set: [["num", "Number"], ["pd", "Price: high to low"], ["pa", "Price: low to high"], ["name", "Name"]],
   mon: [["num", "Oldest first"], ["new", "Newest first"], ["pd", "Price: high to low"], ["pa", "Price: low to high"]],
   search: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["name", "Name"]],
+  col: [["vd", "Value: high to low"], ["add", "Recently added"], ["pd", "Price: high to low"], ["set", "Set"], ["name", "Name"]],
 };
 // Variants (Poké Ball patterns, staff stamps...), reprints from Prize Packs
 // and the like, and not-tournament-legal cards (World Championship decks):
@@ -71,11 +79,13 @@ function setData(doc) {
   const cards = doc.cards.map((r, i) => ({
     i, name: r[0], num: r[1], r: doc.rar[r[2]] ?? "", id: r[3], set: sets[r[4]], p: r[5] ?? null, dex: r[6] || [],
     v: r[7] >= 0 ? doc.var[r[7]] : "", of: r[8] ?? -1, ntl: !!r[9], date: r[10] || "",
+    key: cardKey(r[0], r[1], sets[r[4]].slug, r[11]),
   }));
-  const bySet = sets.map(() => []), byDex = new Map(), repsOf = new Map(), byId = new Map();
+  const bySet = sets.map(() => []), byDex = new Map(), repsOf = new Map(), byId = new Map(), byKey = new Map();
   for (const c of cards) {
     bySet[c.set.i].push(c);
     byId.set(c.id, c);
+    byKey.set(c.key, c);
     if (!c.date) c.date = c.set.date;
     for (const n of c.dex) { if (!byDex.has(n)) byDex.set(n, []); byDex.get(n).push(c); }
     if (c.of >= 0) { if (!repsOf.has(c.of)) repsOf.set(c.of, []); repsOf.get(c.of).push(c); }
@@ -84,7 +94,18 @@ function setData(doc) {
   for (const list of byDex.values()) list.reverse().sort((a, b) => a.date.localeCompare(b.date));
   const mons = new Map();
   for (const g of doc.gens) for (const [n, name, count] of g.mons) mons.set(n, {n, name, count, gen: g.gen, region: g.region});
-  D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, mons, gens: doc.gens, eras: doc.eras};
+  D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, byKey, mons, gens: doc.gens, eras: doc.eras};
+}
+// A card's catalog key, the one Card Counter saves: catalog.py's
+// name-number-set, worked out the same way (slugify, search_name, number_key);
+// dex.json carries the ones made differently (row[11], without the set)
+const NOTES_RX = /\(([^)]*)\)|\[([^\]]*)\]/g;
+const slugify = t => t.normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/['\u2019`.]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const numberKey = n => { const h = String(n).split("/")[0].trim(); return /^\d+$/.test(h) ? (h.replace(/^0+/, "") || "0") : slugify(h); };
+function cardKey(name, num, slug, own) {
+  if (own) return own.endsWith("|") ? own.slice(0, -1) : `${own}-${slug}`;
+  const base = slugify(name.replace(NOTES_RX, "").replace(/\s+/g, " ").trim().toLowerCase());
+  return `${num ? `${base}-${numberKey(num)}` : base}-${slug}`;
 }
 // the text a search looks through, made once per card when first needed
 const hay = c => c._q || (c._q = fold(`${c.name} ${c.num} ${c.set.name} ${c.set.code || ""} ${c.r} ${short(c.r)} ${c.v}`));
@@ -96,7 +117,7 @@ async function boot() {
   const cache = await openCache();
   const hit = cache && await cache.match(DATA + "dex.json").catch(() => null);
   if (hit) {
-    try { setData(await hit.json()); route(); } catch { D = null; }
+    try { setData(await hit.json()); route(); if (COL.sync) syncNow(); } catch { D = null; }
   }
   checkForUpdate(!D);
 }
@@ -113,7 +134,7 @@ async function checkForUpdate(first) {
     const had = !!D;
     setData(doc);
     COND.clear();
-    if (had) { rerender(); toast("Prices updated"); } else route();
+    if (had) { rerender(); toast("Prices updated"); } else { route(); if (COL.sync) syncNow(); }
   } catch (e) {
     if (first && !D) main.innerHTML = `<div class="empty">Couldn't load the cards: ${esc(e.message)}.<br>Check your connection and pull to reload.</div>`;
   }
@@ -154,7 +175,7 @@ let forward = false, sheetPushed = false;
 function parseHash() {
   const [path, qs] = (location.hash.slice(1) || "/sets").split("?");
   const parts = path.split("/").filter(Boolean);
-  const kind = ["sets", "set", "dex", "mon", "search"].includes(parts[0]) ? parts[0] : "sets";
+  const kind = ["sets", "set", "dex", "mon", "search", "col"].includes(parts[0]) ? parts[0] : "sets";
   return {path: "/" + (parts.length ? parts.join("/") : "sets"), kind, arg: parts[1] ? decodeURIComponent(parts[1]) : null,
           card: new URLSearchParams(qs || "").get("c")};
 }
@@ -184,6 +205,7 @@ function rerender() {
 }
 function draw(r) {
   CUR.path = r.path; CUR.kind = r.kind; CUR.shown = []; CUR.drawn = 0; CUR.f = null;
+  CUR.progress = null; CUR.tile = null; main.onclick = null;
   if (CUR.io) CUR.io.disconnect();
   const tab = {set: "sets", mon: "dex"}[r.kind] || r.kind;
   for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === tab);
@@ -192,6 +214,7 @@ function draw(r) {
   else if (r.kind === "mon") viewMon(+r.arg);
   else if (r.kind === "dex") viewDex();
   else if (r.kind === "search") viewSearch();
+  else if (r.kind === "col") viewCol();
   else viewSets();
   const m = MEM.get(r.path);
   if (m) {
@@ -291,7 +314,7 @@ function viewSet(slug) {
   cardList({
     hero: `<div class="hero">${s.logo ? `<div class="logo"><img src="${esc(s.logo)}" alt=""></div>` : ""}
       <div><h1>${esc(s.name)}</h1><div class="sub">${esc(s.era)} · ${esc(day(s.date))}${s.code ? " · " + esc(s.code) : ""} · ${plural(s.count, "card")}</div></div></div>`,
-    base: list, isRep: c => reps.has(c), kind: "set", placeholder: `Search ${s.name}`, showSet: c => reps.has(c),
+    base: list, isRep: c => reps.has(c), kind: "set", placeholder: `Search ${s.name}`, showSet: c => reps.has(c), progress: true,
   });
 }
 function viewMon(n) {
@@ -302,7 +325,7 @@ function viewMon(n) {
     hero: `<div class="hero"><div class="art"><img src="${artwork(n)}" alt=""></div>
       <div><h1>${esc(m.name)}</h1><div class="sub">${dexNo(n)} · Gen ${ROMAN[m.gen] || m.gen}${m.region ? " · " + esc(m.region) : ""} · ${plural(m.count, "card")}</div></div></div>`,
     base: D.byDex.get(n) || [], kind: "mon", placeholder: `Search ${m.name} cards`, showSet: () => true,
-    empty: `No ${esc(m.name)} cards yet.`,
+    empty: `No ${esc(m.name)} cards yet.`, progress: true,
   });
 }
 let searchText = "";
@@ -313,27 +336,44 @@ function viewSearch() {
   if (!input.value && !matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
-function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match."}) {
+function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false}) {
   const sorts = SORTS[kind];
-  const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", rar: [],
+  const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", rar: [], own: "",
     sort: sorts.some(([v]) => v === store.get("sort." + kind)) ? store.get("sort." + kind) : sorts[0][0]};
   main.innerHTML = `${hero}<div class="tools">
       <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${sorts.map(([v, t]) =>
         `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
       <div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
-    <div class="mons hidden" id="monhits"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>`;
+    <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>`;
   const rep = isRep || (c => c.of >= 0);
+  let tog = [];
+  // how much of this set or Pokémon you have, and the Have / Need chips' counts
+  const progressLine = () => {
+    if (!progress) return;
+    const have = tog.filter(owned), pct = tog.length ? have.length / tog.length : 0;
+    const worth = have.reduce((t, c) => t + (c.p || 0) * owned(c).qty, 0);
+    $("#have").innerHTML = `<div class="hline"><span>You have <b>${have.length.toLocaleString()}</b> of ${tog.length.toLocaleString()}${have.length ? ` · ${Math.floor(pct * 100)}%` : ""}</span>${have.length ? `<span>${money(worth)}</span>` : ""}</div>
+      <div class="meter"><i style="width:${(pct * 100).toFixed(1)}%"></i></div>`;
+    $("#have").classList.toggle("hidden", !tog.length);
+    for (const [k, n] of [["have", have.length], ["need", tog.length - have.length]]) {
+      const b = $(`[data-ownf="${k}"] .n`);
+      if (b) b.textContent = n.toLocaleString();
+    }
+  };
+  CUR.progress = progressLine;
   const update = () => {
-    const okV = c => OPT.variants || !c.v, okN = c => OPT.ntl || !c.ntl, okR = c => OPT.reprints || !rep(c);
+    const okV = c => !filters || OPT.variants || !c.v, okN = c => !filters || OPT.ntl || !c.ntl, okR = c => !filters || OPT.reprints || !rep(c);
     const words = fold(f.q).split(/\s+/).filter(Boolean);
     const idle = search && !words.length && !f.rar.length;
     // the toggles and their counts, for what's here
     const opts = [["variants", "Variants", base.filter(c => c.v && okN(c) && okR(c)).length],
                   ["reprints", "Reprints", base.filter(c => rep(c) && okV(c) && okN(c)).length],
-                  ["ntl", "Not legal", base.filter(c => c.ntl && okV(c) && okR(c)).length]].filter(o => o[2]);
-    $("#opts").innerHTML = opts.map(([k, t, n]) => `<button class="chip opt ${OPT[k] ? "on" : ""}" data-opt="${k}">${t}<span class="n">${n.toLocaleString()}</span></button>`).join("");
-    $("#opts").classList.toggle("hidden", !opts.length);
-    let list = base.filter(c => okV(c) && okN(c) && okR(c));
+                  ["ntl", "Not legal", base.filter(c => c.ntl && okV(c) && okR(c)).length]].filter(o => filters && o[2]);
+    let list = tog = base.filter(c => okV(c) && okN(c) && okR(c));
+    const ownChips = progress && tog.length ? [["have", "Have"], ["need", "Need"]].map(([k, t]) =>
+      `<button class="chip ${f.own === k ? "on" : ""}" data-ownf="${k}">${t}<span class="n"></span></button>`).join("") : "";
+    $("#opts").innerHTML = ownChips + opts.map(([k, t, n]) => `<button class="chip opt ${OPT[k] ? "on" : ""}" data-opt="${k}">${t}<span class="n">${n.toLocaleString()}</span></button>`).join("");
+    $("#opts").classList.toggle("hidden", !$("#opts").innerHTML);
     if (words.length) {
       // the cards whose name has every word, when there are some ("charizard
       // ex" means the ex cards, not every Charizard from an EX-era set);
@@ -350,10 +390,15 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
       rars.map(r => `<button class="chip ${f.rar.includes(r) ? "on" : ""}" data-rar="${esc(r)}" title="${esc(r || "No rarity")}">${esc(short(r))}<span class="n">${counts.get(r).toLocaleString()}</span></button>`).join("") : "";
     $("#rar").classList.toggle("hidden", !$("#rar").innerHTML);
     if (f.rar.length) list = list.filter(c => f.rar.includes(c.r));
+    if (f.own) list = list.filter(c => !!owned(c) === (f.own === "have"));
+    const worth = c => (c.p || 0) * (owned(c)?.qty || 1);
     const by = {
       pd: (a, b) => (b.p ?? -1) - (a.p ?? -1),
       pa: (a, b) => (a.p ?? 1e9) - (b.p ?? 1e9),
       name: (a, b) => a.name.localeCompare(b.name) || a.i - b.i,
+      vd: (a, b) => worth(b) - worth(a),
+      add: (a, b) => COL.order.get(a.key) - COL.order.get(b.key),
+      set: (a, b) => a.set.i - b.set.i || a.i - b.i,
     }[f.sort];
     if (by) list = [...list].sort(by);
     else if (f.sort === "new") list = [...list].reverse();
@@ -369,13 +414,16 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     }
     if (idle) list = [];
     CUR.shown = list;
-    const total = list.reduce((t, c) => t + (c.p || 0), 0);
-    $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(list.length, "card")}</b> · ${money(total)} total` : "";
+    // on the Collection page, every copy you have
+    const n = kind === "col" ? list.reduce((t, c) => t + (owned(c)?.qty || 1), 0) : list.length;
+    const total = list.reduce((t, c) => t + (c.p || 0) * (kind === "col" ? owned(c)?.qty || 1 : 1), 0);
+    $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · ${money(total)} total` : "";
+    progressLine();
     $("#grid").innerHTML = "";
     CUR.drawn = 0;
     CUR.tile = c => tile(c, showSet(c));
     if (idle) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">Type a card's name, number or set. Or pick a rarity above to see every one, like every SIR by price.</div>`;
-    else if (!list.length) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">${base.length ? "No cards match." : empty}</div>`;
+    else if (!list.length) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">${!base.length ? empty : f.own === "need" && tog.length && tog.every(owned) ? "You have every one. Nice." : "No cards match."}</div>`;
     else drawMore();
   };
   CUR.update = update;
@@ -391,13 +439,23 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop()));
   };
   $("#opts").onclick = e => {
+    const o = e.target.closest("[data-ownf]");
+    if (o) { f.own = f.own === o.dataset.ownf ? "" : o.dataset.ownf; update(); return; }
     const b = e.target.closest("[data-opt]");
     if (!b) return;
     OPT[b.dataset.opt] = !OPT[b.dataset.opt]; store.set("opts", OPT); update();
   };
   $("#grid").onclick = e => {
     const b = e.target.closest("[data-i]");
-    if (b) openCard(D.cards[+b.dataset.i]);
+    if (!b) return;
+    const c = D.cards[+b.dataset.i];
+    // the corner +: add it without opening it (a card you have opens, to change)
+    if (e.target.closest(".own") && !owned(c)) {
+      setOwned(c, 1);
+      toast(`Added ${c.name}`, () => setOwned(c, 0));
+      return;
+    }
+    openCard(c);
   };
   CUR.io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) drawMore(); }, {rootMargin: "900px"});
   CUR.io.observe($("#more"));
@@ -407,7 +465,9 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
 // where the list starts, to scroll back to after changing a filter
 const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight : 0; };
 function tile(c, withSet) {
-  return `<button class="card" data-i="${c.i}"><div class="art"><img src="${cardImg(c.id)}" alt="" loading="lazy" decoding="async"></div>
+  const q = owned(c)?.qty || 0;
+  return `<button class="card ${q ? "mine" : ""}" data-i="${c.i}"><div class="art"><img src="${cardImg(c.id)}" alt="" loading="lazy" decoding="async">
+      <span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span></div>
     <div class="nm">${esc(c.name)}</div>
     <div class="meta"><span>${esc(c.num)}</span><span class="pr">${money(c.p)}</span></div>
     <div class="sub">${esc(withSet ? c.set.name : short(c.r))}</div></button>`;
@@ -437,6 +497,286 @@ function stickyShadow() {
   const at = tools.offsetTop - $("#bar").offsetHeight;
   const on = () => tools.classList.toggle("stuck", window.scrollY > at + 1);
   window.onscroll = on; on();
+}
+
+/* ================================================================ collection */
+// data: collection.json's shape, kept on the phone. pending: changes made here
+// that GitHub hasn't got yet (key -> {qty, paid}, or null when taken out);
+// each sync lays them over GitHub's copy, so the dashboard's edits and these
+// both survive. sync: {token, repo} once signed in.
+const COL = {
+  data: Object.assign({show_pct: 80, cards: []}, store.get("col", {})),
+  pending: store.get("colPending", {}),
+  sync: store.get("sync", null),
+  map: new Map(), order: new Map(),
+  state: "", at: 0, error: "", timer: 0, saving: false, again: false, note: "",
+};
+function colIndex() {
+  COL.map = new Map(COL.data.cards.map(e => [e.key, e]));
+  COL.order = new Map(COL.data.cards.map((e, i) => [e.key, i]));
+}
+colIndex();
+const owned = c => COL.map.get(c.key);
+function colPersist() { store.set("col", COL.data); store.set("colPending", COL.pending); }
+
+// qty 0 takes it out; paid undefined leaves it as it is
+function setOwned(c, qty, paid) {
+  let e = COL.map.get(c.key);
+  if (qty <= 0) {
+    if (!e) return;
+    COL.data.cards = COL.data.cards.filter(x => x !== e);
+    COL.pending[c.key] = null;
+    COL.note = `take out ${c.name}`;
+  } else {
+    if (!e) {
+      e = {key: c.key, qty, paid: paid ?? null};
+      COL.data.cards.unshift(e);
+      COL.note = `add ${c.name}`;
+    } else {
+      e.qty = qty;
+      if (paid !== undefined) e.paid = paid;
+      COL.note = COL.note || `${c.name}`;
+    }
+    COL.pending[c.key] = {qty: e.qty, paid: e.paid};
+  }
+  colIndex(); colPersist(); colChanged([c]);
+  if (COL.sync) { clearTimeout(COL.timer); COL.timer = setTimeout(syncNow, 1500); }
+}
+// redraw what shows the cards that changed: their tiles, the progress line,
+// the open close-up, or the whole Collection page
+let colRedraw = 0;
+function colChanged(cards) {
+  if (!D) return;
+  const grid = $("#grid");
+  for (const c of cards || CUR.shown.slice(0, CUR.drawn)) {
+    const t = grid && grid.querySelector(`[data-i="${c.i}"]`);
+    if (t && CUR.tile) t.outerHTML = CUR.tile(c);
+  }
+  CUR.progress?.();
+  if (sheetCard) $("#ownbox").innerHTML = ownBox(sheetCard);
+  if (CUR.kind === "col") { clearTimeout(colRedraw); colRedraw = setTimeout(rerender, sheetCard ? 0 : 250); }
+}
+
+/* ---- syncing with Card Counter (collection.json in PokeSniper) */
+async function ghApi(path, opts = {}) {
+  const r = await fetch(`https://api.github.com/repos/${COL.sync.repo}${path}`, {
+    method: opts.method || "GET", cache: "no-store",
+    headers: {Authorization: `Bearer ${COL.sync.token}`, Accept: "application/vnd.github+json",
+              ...(opts.body ? {"Content-Type": "application/json"} : {})},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (!r.ok) {
+    const e = new Error((await r.json().catch(() => ({}))).message || `GitHub said ${r.status}`);
+    e.status = r.status;
+    throw e;
+  }
+  return r.json();
+}
+const b64 = text => {
+  const b = new TextEncoder().encode(text);
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), ch => ch.charCodeAt(0)));
+// GitHub's copy with this phone's changes on top
+function withPending(doc) {
+  const cards = (doc.cards || []).map(e => ({key: e.key, qty: e.qty, paid: e.paid ?? null}));
+  for (const [key, v] of Object.entries(COL.pending)) {
+    const at = cards.findIndex(e => e.key === key);
+    if (v === null) { if (at >= 0) cards.splice(at, 1); }
+    else if (at >= 0) Object.assign(cards[at], v);
+    else cards.unshift({key, ...v});
+  }
+  return {...doc, show_pct: doc.show_pct ?? 80, cards};
+}
+async function syncNow() {
+  if (!COL.sync) return;
+  clearTimeout(COL.timer);
+  if (COL.saving) { COL.again = true; return; }
+  COL.saving = true; COL.state = "Syncing…"; COL.error = ""; showSyncState();
+  const sent = JSON.parse(JSON.stringify(COL.pending)), note = COL.note;
+  COL.note = "";
+  try {
+    for (let attempt = 0; ; attempt++) {
+      let doc = {show_pct: 80, cards: []}, sha;
+      try {
+        const f = await ghApi("/contents/collection.json?ref=main");
+        doc = JSON.parse(unb64(f.content)); sha = f.sha;
+      } catch (e) { if (e.status !== 404) throw e; }
+      const merged = withPending(doc);
+      if (Object.keys(sent).length) {
+        const body = {show_pct: merged.show_pct, cards: merged.cards.map(e => ({key: e.key, qty: e.qty, paid: e.paid}))};
+        try {
+          await ghApi("/contents/collection.json", {method: "PUT", body: {
+            message: `Cardex: ${note || "Card Counter"}`, content: b64(JSON.stringify(body, null, 2) + "\n"), sha, branch: "main"}});
+        } catch (e) {
+          if ((e.status === 409 || e.status === 422) && attempt < 2) continue;      // changed meanwhile: again
+          throw e;
+        }
+      }
+      // done with what was sent, unless it changed again while saving
+      for (const [k, v] of Object.entries(sent)) if (JSON.stringify(COL.pending[k]) === JSON.stringify(v)) delete COL.pending[k];
+      COL.data = withPending(merged);
+      break;
+    }
+    colIndex(); colPersist();
+    COL.state = "Synced"; COL.at = Date.now();
+    colChanged();
+  } catch (e) {
+    COL.error = e.status === 401 ? "GitHub didn't accept the token (expired or revoked?). Sign in again with a new one."
+      : e.status === 403 || e.status === 404 ? `Can't save to ${COL.sync.repo} with this token: it needs Contents: Read and write on it.`
+      : `Couldn't sync: ${e.message}. Your changes are kept on this phone and go up next time.`;
+    COL.state = "";
+    if (Object.keys(sent).length && !COL.note) COL.note = note;
+  } finally {
+    COL.saving = false;
+    showSyncState();
+    if (COL.again) { COL.again = false; syncNow(); }
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!COL.sync || !D) return;
+  if (document.visibilityState === "hidden") { if (COL.timer) syncNow(); }
+  else if (Date.now() - COL.at > 60e3) syncNow();
+});
+// the dashboard's sign-in, when it's in this browser (same github.io origin)
+function dashboardSignin() {
+  try {
+    const token = JSON.parse(localStorage.getItem("ps_token") || "null");
+    const repo = JSON.parse(localStorage.getItem("ps_repo") || "null");
+    return token && token !== "demo" ? {token, repo: repo || "giraffeo182/PokeSniper"} : null;
+  } catch { return null; }
+}
+async function connect(token, repo) {
+  COL.sync = {token: token.trim(), repo: repo.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "")};
+  try {
+    const r = await ghApi("");
+    if (!r.permissions?.push) throw new Error("This token can read the repo but can't save to it. It needs Contents: Read and write.");
+  } catch (e) {
+    COL.sync = null;
+    throw e.status === 401 ? new Error("GitHub didn't accept that token. Copy it again; it starts with github_pat_.")
+      : e.status === 404 ? new Error(`Can't see ${repo}. Check the name, and that the token has access to it.`) : e;
+  }
+  store.set("sync", COL.sync);
+  await syncNow();
+  rerender();
+}
+const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+function syncText() {
+  if (COL.error) return COL.error;
+  if (COL.state === "Syncing…") return "Syncing…";
+  const waiting = Object.keys(COL.pending).length;
+  return waiting ? `${plural(waiting, "change")} waiting to sync` : COL.at ? `Synced ${ago(COL.at)}` : "Not synced yet";
+}
+function showSyncState() {
+  const el = $("#syncstate");
+  if (el) { el.textContent = syncText(); el.classList.toggle("err", !!COL.error); }
+}
+function syncPanel() {
+  if (COL.sync) return `<div class="panel"><div><b>Synced with Card Counter</b> <span class="muted">· ${esc(COL.sync.repo)}</span></div>
+      <div class="muted ${COL.error ? "err" : ""}" id="syncstate">${esc(syncText())}</div>
+      <div class="links"><button class="btn" id="sync-now">Sync now</button><button class="btn" id="sync-off">Stop syncing</button></div></div>`;
+  const dash = dashboardSignin();
+  return `<div class="panel"><div><b>Saved on this phone only</b></div>
+      <div class="muted">Sync with Card Counter in PokeSniper to back it up and see the same collection on the dashboard.</div>
+      ${dash ? `<div class="links"><button class="btn primary" id="sync-dash">Use the dashboard's sign-in</button></div>` : ""}
+      ${dash ? "" : `<div class="links"><button class="btn primary" id="sync-open">Sign in to sync</button></div>`}
+      <details id="sync-form" class="${dash ? "" : "solo"}"><summary>${dash ? "Or sign in with a token" : "Sign in with a token"}</summary>
+        <div class="form">
+          <input id="sync-repo" value="giraffeo182/PokeSniper" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Repo">
+          <input id="sync-token" type="password" placeholder="github_pat_…" autocomplete="off" aria-label="Token">
+          <button class="btn primary" id="sync-go">Sync</button>
+          <div class="note">The token the dashboard signs in with (Contents: Read and write on PokeSniper). It's kept on this device only.</div>
+          <div class="note err" id="sync-err"></div>
+        </div></details></div>`;
+}
+
+/* ---- the Collection page */
+// one value a day (by the prices' date), kept on this phone, for the chart
+function recordValue(v) {
+  const day_ = (D.raw.prices || new Date().toISOString()).slice(0, 10);
+  const h = store.get("history", {});
+  if (h[day_] === Math.round(v * 100) / 100) return h;
+  h[day_] = Math.round(v * 100) / 100;
+  const keys = Object.keys(h).sort();
+  for (const k of keys.slice(0, Math.max(0, keys.length - 730))) delete h[k];
+  store.set("history", h);
+  return h;
+}
+function spark(h) {
+  const pts = Object.entries(h).sort(([a], [b]) => a.localeCompare(b));
+  if (pts.length < 2) return `<div class="note">Your value is recorded each day you open Cardex, so a chart of it shows up here from tomorrow.</div>`;
+  const vs = pts.map(p => p[1]), lo = Math.min(...vs), hi = Math.max(...vs), W = 300, H = 56;
+  const xy = pts.map(([, v], i) => `${(i / (pts.length - 1) * W).toFixed(1)},${(H - 4 - (hi > lo ? (v - lo) / (hi - lo) : .5) * (H - 8)).toFixed(1)}`);
+  const d = vs[vs.length - 1] - vs[0];
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${xy.join(" ")}"/></svg>
+    <div class="note"><span class="${d > 0.004 ? "up" : d < -0.004 ? "down" : ""}">${signed(d)}</span> since ${esc(day(pts[0][0]))}</div>`;
+}
+function viewCol() {
+  const items = COL.data.cards.map(e => ({e, c: D.byKey.get(e.key)}));
+  const mine = items.filter(x => x.c);
+  let value = 0, copies = 0, paid = 0, paidValue = 0, paidN = 0, best = null;
+  for (const {e, c} of mine) {
+    const v = (c.p || 0) * e.qty;
+    value += v; copies += e.qty;
+    if (e.paid != null) { paid += e.paid * e.qty; paidValue += v; paidN += e.qty; }
+    if (!best || (c.p || 0) > (best.p || 0)) best = c;
+  }
+  const pct = COL.data.show_pct ?? 80, gain = paidValue - paid;
+  setTitle("Collection", `${plural(copies, "card")} · ${money(value)}`);
+  const h = mine.length ? recordValue(value) : {};
+  // the sets you've started, most complete first
+  const bySet = new Map();
+  for (const {c} of mine) bySet.set(c.set, (bySet.get(c.set) || 0) + 1);
+  const sets = [...bySet].map(([s, n]) => ({s, n, of: Math.max(s.count, n)})).sort((a, b) => b.n / b.of - a.n / a.of || b.n - a.n);
+  const setRow = ({s, n, of}) => `<a class="srow" href="#/set/${esc(s.slug)}">
+      <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
+      <div class="sbody"><div class="hline"><b>${esc(s.name)}</b><span>${n} / ${of}</span></div><div class="meter"><i style="width:${(n / of * 100).toFixed(1)}%"></i></div></div></a>`;
+  const hero = !mine.length ? `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or <b>Add to collection</b> when it's open.</div>${syncPanel()}` : `
+    <div class="total"><div class="k">Collection value</div><div class="v">${money(value)}</div>
+      <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div>${spark(h)}</div>
+    <div class="stats">
+      <div class="stat"><div class="k">You paid</div><div class="v">${paidN ? money(paid) : "—"}</div><div class="s">${paidN ? `for ${plural(paidN, "card")}` : "Add it on a card's page"}</div></div>
+      <div class="stat"><div class="k">Gain</div><div class="v ${gain > 0.004 ? "up" : gain < -0.004 ? "down" : ""}">${paidN ? signed(gain) : "—"}</div><div class="s">${paidN ? "on the cards with a price paid" : "Value minus what you paid"}</div></div>
+      <div class="stat"><div class="k">Card show offer</div><div class="v">${money(value * pct / 100)}</div><div class="s">${pct}% of market</div></div>
+      <div class="stat"><div class="k">Top card</div><div class="v">${money(best.p)}</div><div class="s">${esc(best.name)}</div></div>
+    </div>
+    ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} in Card Counter isn't in the catalog, so it isn't counted.</div>` : ""}
+    ${syncPanel()}
+    <h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
+      ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
+    <h2 class="sec">Your cards</h2>`;
+  cardList({hero, base: mine.map(x => x.c), kind: "col", placeholder: "Search your cards", showSet: () => true, filters: false, empty: ""});
+  if (!mine.length) for (const id of ["#count", "#grid", ".tools"]) $(id)?.classList.add("hidden");
+  main.onclick = async e => {
+    const t = e.target;
+    if (t.closest("#sync-now")) return syncNow();
+    if (t.closest("#sync-open")) { $("#sync-form").open = true; t.closest(".links").remove(); return $("#sync-token").focus(); }
+    if (t.closest("#sync-off")) {
+      if (!confirm("Stop syncing on this device? Your collection stays here, and on GitHub as it is now.")) return;
+      COL.sync = null; COL.at = 0; COL.error = ""; store.set("sync", null); return rerender();
+    }
+    const dash = t.closest("#sync-dash"), go = t.closest("#sync-go");
+    if (!dash && !go) return;
+    const err = $("#sync-err"), btn = dash || go;
+    const who = dash ? dashboardSignin() : {token: $("#sync-token").value, repo: $("#sync-repo").value};
+    if (!who.token.trim()) { err.textContent = "Paste your token first."; return; }
+    btn.disabled = true; btn.textContent = "Signing in…";
+    try { await connect(who.token, who.repo); toast("Synced with Card Counter"); }
+    catch (x) { btn.disabled = false; btn.textContent = dash ? "Use the dashboard's sign-in" : "Sync"; if (err) err.textContent = x.message; else toast(x.message); }
+  };
+}
+
+/* ---- in a card's close-up */
+function ownBox(c) {
+  const e = owned(c);
+  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add to collection</button>`;
+  const v = (c.p || 0) * e.qty;
+  return `<div class="ownbox">
+      <div class="ownrow"><div class="qty"><button id="own-minus" aria-label="One fewer">−</button><b>${e.qty}</b><button id="own-plus" aria-label="One more">+</button></div>
+        <label class="paid"><span>Paid each</span><span class="field">$<input id="own-paid" inputmode="decimal" placeholder="0.00" value="${e.paid != null ? e.paid.toFixed(2) : ""}"></span></label></div>
+      <div class="note">In your collection · worth ${money(v)}${e.paid != null ? ` · paid ${money(e.paid * e.qty)} · <span class="${v - e.paid * e.qty >= 0 ? "up" : "down"}">${signed(v - e.paid * e.qty)}</span>` : ""}</div></div>`;
 }
 
 /* ================================================================ close-up */
@@ -493,6 +833,7 @@ function drawSheet(c) {
         ${base ? `<div class="note">Reprint of <a href="#/set/${esc(base.set.slug)}?c=${base.id}" style="text-decoration:underline">${esc(base.name)} ${esc(base.num)}</a> from ${esc(base.set.name)}</div>` : ""}
         ${c.ntl ? `<div class="note">Not tournament legal</div>` : ""}
         <div class="price"><b>${money(c.p)}</b><span class="muted">market${c.p != null ? ", Near Mint" : ""}</span></div>
+        <div id="ownbox">${ownBox(c)}</div>
         <div id="conds"><div class="note">Loading prices by condition…</div></div>
         ${mons.length ? `<div class="monrow">${mons.map(m => `<a class="mon" href="#/mon/${m.n}"><img src="${sprite(m.n)}" alt="">${esc(m.name)}<span>${m.count}</span></a>`).join("")}</div>` : ""}
         <div class="links">
@@ -517,12 +858,27 @@ function condTable(p) {
     <div class="note">TCGplayer market price by condition and copies sold in the last 30 days, as of ${esc(day(p.at))}</div>`;
 }
 sheet.addEventListener("click", e => {
+  const c = sheetCard, have = c && owned(c);
+  if (e.target.closest("#own-add")) return setOwned(c, 1);
+  if (e.target.closest("#own-plus")) return setOwned(c, have.qty + 1);
+  if (e.target.closest("#own-minus")) {
+    if (have.qty > 1) return setOwned(c, have.qty - 1);
+    const paid = have.paid;
+    setOwned(c, 0);
+    return toast(`Took out ${c.name}`, () => setOwned(c, 1, paid));
+  }
   if (e.target.closest("#sx")) return closeCard();
   if (e.target.closest("#sp")) return stepCard(-1);
   if (e.target.closest("#sn")) return stepCard(1);
   const a = e.target.closest("a[href^='#/']");
   if (a) { forward = true; }
 });
+sheet.addEventListener("change", e => {
+  if (e.target.id !== "own-paid" || !sheetCard || !owned(sheetCard)) return;
+  const v = parseFloat(e.target.value.replace(/[^0-9.]/g, ""));
+  setOwned(sheetCard, owned(sheetCard).qty, isFinite(v) ? Math.round(v * 100) / 100 : null);
+});
+sheet.addEventListener("keydown", e => { if (e.target.id === "own-paid" && e.key === "Enter") e.target.blur(); });
 document.addEventListener("keydown", e => {
   if (sheet.classList.contains("hidden") || e.target.matches("input, select")) return;
   if (e.key === "Escape") closeCard();
@@ -543,11 +899,14 @@ document.addEventListener("keydown", e => {
   }, {passive: true});
 })();
 
-function toast(text) {
+function toast(text, undo) {
+  for (const old of document.querySelectorAll(".toast")) old.remove();
   const t = document.createElement("div");
-  t.className = "toast"; t.textContent = text;
+  t.className = "toast";
+  t.innerHTML = `<span>${esc(text)}</span>${undo ? `<button>Undo</button>` : ""}`;
+  if (undo) t.querySelector("button").onclick = () => { t.remove(); undo(); };
   document.body.append(t);
-  setTimeout(() => t.remove(), 2400);
+  setTimeout(() => t.remove(), undo ? 4000 : 2400);
 }
 
 if ("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("sw.js").catch(() => {});
