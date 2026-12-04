@@ -178,7 +178,7 @@ let forward = false, sheetPushed = false;
 function parseHash() {
   const [path, qs] = (location.hash.slice(1) || "/sets").split("?");
   const parts = path.split("/").filter(Boolean);
-  const kind = ["sets", "set", "dex", "mon", "search", "col"].includes(parts[0]) ? parts[0] : "sets";
+  const kind = ["sets", "set", "dex", "mon", "search", "col", "about"].includes(parts[0]) ? parts[0] : "sets";
   return {path: "/" + (parts.length ? parts.join("/") : "sets"), kind, arg: parts[1] ? decodeURIComponent(parts[1]) : null,
           card: new URLSearchParams(qs || "").get("c")};
 }
@@ -209,17 +209,20 @@ function rerender() {
 function draw(r) {
   CUR.path = r.path; CUR.kind = r.kind; CUR.shown = []; CUR.drawn = 0; CUR.f = null;
   CUR.progress = null; CUR.tile = null; main.onclick = null;
+  clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1;
   if (CUR.io) CUR.io.disconnect();
   const tab = {set: "sets", mon: "dex"}[r.kind] || r.kind;
   for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === tab);
-  $("#back").classList.toggle("hidden", !["set", "mon"].includes(r.kind));
+  $("#back").classList.toggle("hidden", !["set", "mon", "about"].includes(r.kind));
+  $("#info").classList.toggle("hidden", r.kind === "about");
   if (r.kind === "set") viewSet(r.arg);
+  else if (r.kind === "about") viewAbout();
   else if (r.kind === "mon") viewMon(+r.arg);
   else if (r.kind === "dex") viewDex();
   else if (r.kind === "search") viewSearch();
   else if (r.kind === "col") viewCol();
   else viewSets();
-  renderPriceBar();
+  renderPriceBar(); markNew();
   const m = MEM.get(r.path);
   if (m) {
     while (CUR.drawn < Math.min(m.drawn, CUR.shown.length)) drawMore();
@@ -272,6 +275,28 @@ function viewSets() {
   wireSearch(v => { f.q = v; fill(); });
   fill();
   stickyShadow();
+}
+
+/* ================================================================ what's new */
+// changelog.json, next to this script: Cardex's versions, newest first. The
+// ⓘ in the bar gets a dot until the newest one's been seen here.
+const LOG = {list: null};
+async function loadChangelog() {
+  try { LOG.list = (await (await fetch("changelog.json", {cache: "no-cache"})).json()).versions; } catch {}
+  if (CUR.kind === "about") rerender(); else markNew();
+}
+function markNew() {
+  const v = LOG.list?.[0]?.version;
+  $("#info").classList.toggle("new", !!v && v !== store.get("seenVersion", null));
+}
+function viewAbout() {
+  const top = LOG.list?.[0];
+  setTitle("What's new", top ? `Cardex ${top.version}` : "Cardex");
+  if (top) store.set("seenVersion", top.version);
+  main.innerHTML = !LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
+    : `<h2 class="sec">Version history</h2><div class="vers">${LOG.list.map((v, i) => `<div class="ver">
+        <div class="hline"><b>v${esc(v.version)}${i ? "" : `<em class="tag">You're on this</em>`}</b><span>${esc(day(v.date))}</span></div>
+        <h3>${esc(v.title)}</h3><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("")}</div>`;
 }
 
 /* ================================================================ pokédex */
@@ -459,12 +484,24 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
       toast(`Added ${c.name}`, () => setOwned(c, 0));
       return;
     }
-    openCard(c);
+    // a second tap on the same card soon after: mark it owned instead of
+    // opening it, so a single tap waits a moment to see if another comes
+    if (TAP.i === c.i && TAP.t) { clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1; return markOwned(c); }
+    clearTimeout(TAP.t);
+    TAP.i = c.i;
+    TAP.t = setTimeout(() => { TAP.t = 0; TAP.i = -1; openCard(c); }, 260);
   };
   CUR.io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) drawMore(); }, {rootMargin: "900px"});
   CUR.io.observe($("#more"));
   update();
   stickyShadow();
+}
+const TAP = {i: -1, t: 0};
+function markOwned(c) {
+  if (owned(c)) return toast(`You already have ${c.name}`);
+  setOwned(c, 1);
+  toast(`Added ${c.name}`, () => setOwned(c, 0));
+  $(`#grid [data-i="${c.i}"]`)?.classList.add("pop");
 }
 // where the list starts, to scroll back to after changing a filter
 const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight : 0; };
@@ -1024,4 +1061,5 @@ function toast(text, undo) {
 
 if ("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("sw.js").catch(() => {});
 boot();
+loadChangelog();
 { const r = store.get("refresh", null); if (r && Date.now() - r.at < 20 * 60e3) refreshPrices(r); }

@@ -1,0 +1,44 @@
+{
+  "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
+  "versions": [
+    {
+      "version": "1.3.0",
+      "date": "2026-12-03",
+      "title": "Double-tap to add, and What's new",
+      "notes": [
+        "Double-tap any card in a list to add it to your collection. A single tap still opens it.",
+        "The ⓘ at the top right opens this page: the version you're on and what changed in each one. A dot on it means there's something new since you last looked."
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "date": "2026-12-03",
+      "title": "See when prices were updated, and refresh them",
+      "notes": [
+        "The Sets and Collection pages say when prices were last updated. The time turns amber when they're more than a day and a half old.",
+        "Refresh now fetches today's prices on GitHub, the same as the dashboard's Refresh prices, then loads them onto the phone. If you close the app partway, it picks up where it left off.",
+        "TCGplayer puts out new prices once a day, about 4pm Eastern, so a refresh before then says it's already up to date."
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-12-01",
+      "title": "Your collection, synced with Card Counter",
+      "notes": [
+        "Tap the + in a card's corner to add it, or open a card to set how many you have and what you paid.",
+        "The Collection tab shows what it's all worth, what you paid and your gain, a card show offer, your top card, how far along each set is, and a chart of its value over time.",
+        "Set and Pokémon pages show how many you have, with Have and Need filters.",
+        "It's the same collection as the dashboard's Card Counter: sign in once and changes on either side show up on the other."
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-01",
+      "title": "Cardex: every Pokémon card, every set, with prices",
+      "notes": [
+        "Browse by set or by Pokémon, filter a set by rarity, sort by price, search every card at once, and open any card for a big picture, its prices by condition, and links to TCGplayer and eBay sold listings.",
+        "Every card is in one small file the phone keeps, so after the first load browsing and searching work without the network."
+      ]
+    }
+  ]
+}
