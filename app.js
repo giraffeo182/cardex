@@ -121,20 +121,23 @@ async function boot() {
   }
   checkForUpdate(!D);
 }
-async function checkForUpdate(first) {
+// bust: skip GitHub's few-minute cache too, for right after a refresh.
+// Says whether new data came in.
+async function checkForUpdate(first, bust) {
   lastCheck = Date.now();
   try {
-    const r = await fetch(DATA + "dex.json", {cache: "no-cache"});
+    const r = await fetch(DATA + "dex.json" + (bust ? `?t=${Date.now()}` : ""), {cache: "no-cache"});
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const text = await r.text();
     const doc = JSON.parse(text);
-    if (D && doc.prices === D.raw.prices && doc.catalog === D.raw.catalog) return;
+    if (D && doc.prices === D.raw.prices && doc.catalog === D.raw.catalog) return false;
     const cache = await openCache();
     cache?.put(DATA + "dex.json", new Response(text, {headers: {"content-type": "application/json"}})).catch(() => {});
     const had = !!D;
     setData(doc);
     COND.clear();
     if (had) { rerender(); toast("Prices updated"); } else { route(); if (COL.sync) syncNow(); }
+    return true;
   } catch (e) {
     if (first && !D) main.innerHTML = `<div class="empty">Couldn't load the cards: ${esc(e.message)}.<br>Check your connection and pull to reload.</div>`;
   }
@@ -216,6 +219,7 @@ function draw(r) {
   else if (r.kind === "search") viewSearch();
   else if (r.kind === "col") viewCol();
   else viewSets();
+  renderPriceBar();
   const m = MEM.get(r.path);
   if (m) {
     while (CUR.drawn < Math.min(m.drawn, CUR.shown.length)) drawMore();
@@ -247,7 +251,7 @@ function viewSets() {
   const n = D.cards.length, at = D.raw.prices || D.raw.catalog;
   setTitle("Cardex", `${n.toLocaleString()} cards · ${D.sets.length} sets${at ? " · prices " + day(at) : ""}`);
   const f = CUR.f = MEM.get(CUR.path)?.f || {q: ""};
-  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}</div></div><div id="sets"></div>`;
+  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}</div></div>${priceBar()}<div id="sets"></div>`;
   const list = $("#sets");
   const tile = s => `<a class="stile" href="#/set/${esc(s.slug)}">
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
@@ -692,6 +696,115 @@ function syncPanel() {
         </div></details></div>`;
 }
 
+/* ---- when prices were last updated, and fetching new ones now */
+// "Refresh now" starts the same prices-only run as the dashboard's Refresh
+// prices button (scan.yml in the runner repo, which republishes Cardex's data
+// at the end), watches it, then loads the new prices. It needs a sign-in:
+// Cardex's, or the dashboard's in this browser. Without one it only checks
+// for prices newer than the ones on the phone.
+const PR = {busy: false, text: ""};
+const WORKFLOW = "scan.yml";
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const priceAt = iso => new Date(iso).toLocaleString("en-US", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+function since(iso) {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60e3);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} h ago` : plural(Math.round(h / 24), "day") + " ago";
+}
+const priceBar = () => `<div class="panel pricebar"><div class="prow">
+    <div class="ptxt"><b>Prices</b><span class="muted" data-price-age></span></div>
+    <button class="btn" data-refresh>Refresh now</button></div></div>`;
+function renderPriceBar() {
+  const at = D?.raw.prices;
+  for (const el of document.querySelectorAll("[data-price-age]")) {
+    el.textContent = PR.busy ? PR.text : at ? `Updated ${priceAt(at)} · ${since(at)}` : "Not fetched yet";
+    el.classList.toggle("warn", !PR.busy && !!at && Date.now() - Date.parse(at) > 36 * 3600e3);
+    el.title = "TCGplayer's market prices. They put out new ones once a day, about 4pm Eastern.";
+  }
+  for (const b of document.querySelectorAll("[data-refresh]")) { b.disabled = PR.busy; b.textContent = PR.busy ? "Refreshing…" : "Refresh now"; }
+}
+setInterval(renderPriceBar, 60e3);
+function prStep(text) { PR.text = text; renderPriceBar(); }
+
+async function ghAs(who, path, opts = {}) {
+  const r = await fetch(`https://api.github.com${path}`, {
+    method: opts.method || "GET", cache: "no-store",
+    headers: {Authorization: `Bearer ${who.token}`, Accept: "application/vnd.github+json",
+              ...(opts.body ? {"Content-Type": "application/json"} : {})},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (!r.ok) {
+    const e = new Error((await r.json().catch(() => ({}))).message || `GitHub said ${r.status}`);
+    e.status = r.status;
+    throw e;
+  }
+  return r.status === 204 ? null : r.json();
+}
+// settings.json's runner_repo: the repo whose Actions run the scans
+async function runnerRepo(who) {
+  try {
+    const f = await ghAs(who, `/repos/${who.repo}/contents/settings.json`);
+    const text = new TextDecoder().decode(Uint8Array.from(atob(f.content.replace(/\s/g, "")), ch => ch.charCodeAt(0)));
+    return (JSON.parse(text).runner_repo || "").trim() || who.repo;
+  } catch { return who.repo; }
+}
+async function pricesRun(who, runner, test) {
+  const r = await ghAs(who, `/repos/${runner}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&per_page=10`);
+  return r.workflow_runs.find(x => x.display_title === "Refresh prices" && test(x)) || null;
+}
+// resume: {runner, id} of a refresh this phone started before it was closed
+async function refreshPrices(resume) {
+  if (PR.busy) return;
+  const who = COL.sync || dashboardSignin(), before = D?.raw.prices;
+  PR.busy = true; prStep("Checking for new prices…");
+  try {
+    if (!who) {
+      if (!await checkForUpdate(false, true)) toast("Already up to date. Sign in on Collection to fetch new ones.");
+      return;
+    }
+    let runner = resume?.runner, run = resume ? {id: resume.id} : null;
+    if (!run) {
+      runner = await runnerRepo(who);
+      run = await pricesRun(who, runner, x => x.status !== "completed");   // one going already: wait for it
+    }
+    if (!run) {
+      prStep("Starting a price refresh on GitHub…");
+      const clicked = Date.now();
+      await ghAs(who, `/repos/${runner}/actions/workflows/${WORKFLOW}/dispatches`, {method: "POST", body: {ref: "main",
+        inputs: {etb: "false", hunter: "false", email: "false", hunter_args: "", prices_only: "true"}}});
+      for (let i = 0; i < 12 && !run; i++) {         // GitHub doesn't say which run it started
+        await sleep(i ? 2500 : 1500);
+        run = await pricesRun(who, runner, x => Date.parse(x.created_at) > clicked - 60e3);
+      }
+      if (!run) throw new Error("GitHub didn't list the refresh. Try again in a minute.");
+    }
+    store.set("refresh", {runner, id: run.id, at: resume?.at || Date.now()});
+    for (const t = Date.now(); Date.now() - t < 15 * 60e3;) {
+      run = await ghAs(who, `/repos/${runner}/actions/runs/${run.id}`);
+      if (run.status === "completed") break;
+      prStep(run.status === "in_progress" ? "Fetching today's prices on GitHub…" : "Waiting for GitHub to start…");
+      await sleep(6000);
+    }
+    if (run.status !== "completed") throw new Error("it's taking a while. The new prices show up here when it's done.");
+    if (run.conclusion !== "success") toast("The refresh had a problem. See it on the dashboard's Run tab.");
+    prStep("Loading the new prices…");
+    for (let i = 0; i < 4; i++) {
+      if (await checkForUpdate(false, true) || D?.raw.prices !== before) return;
+      await sleep(4000);
+    }
+    toast("Already up to date: TCGplayer puts out new prices once a day, about 4pm Eastern.");
+  } catch (e) {
+    toast(e.status === 401 ? "GitHub didn't accept the sign-in. Sign in again on Collection."
+      : e.status === 403 || e.status === 404 ? "This sign-in can't start runs: its token needs Actions: Read and write on the runner repo."
+      : `Couldn't refresh prices: ${e.message}`);
+  } finally {
+    PR.busy = false; store.set("refresh", null); renderPriceBar();
+  }
+}
+document.addEventListener("click", e => { if (e.target.closest("[data-refresh]")) refreshPrices(); });
+
 /* ---- the Collection page */
 // one value a day (by the prices' date), kept on this phone, for the chart
 function recordValue(v) {
@@ -743,7 +856,7 @@ function viewCol() {
       <div class="stat"><div class="k">Top card</div><div class="v">${money(best.p)}</div><div class="s">${esc(best.name)}</div></div>
     </div>
     ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} in Card Counter isn't in the catalog, so it isn't counted.</div>` : ""}
-    ${syncPanel()}
+    ${syncPanel()}${priceBar()}
     <h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     <h2 class="sec">Your cards</h2>`;
@@ -906,8 +1019,9 @@ function toast(text, undo) {
   t.innerHTML = `<span>${esc(text)}</span>${undo ? `<button>Undo</button>` : ""}`;
   if (undo) t.querySelector("button").onclick = () => { t.remove(); undo(); };
   document.body.append(t);
-  setTimeout(() => t.remove(), undo ? 4000 : 2400);
+  setTimeout(() => t.remove(), undo ? 4000 : Math.max(2400, text.length * 55));
 }
 
 if ("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("sw.js").catch(() => {});
 boot();
+{ const r = store.get("refresh", null); if (r && Date.now() - r.at < 20 * 60e3) refreshPrices(r); }
