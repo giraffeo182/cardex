@@ -5,15 +5,11 @@
  * network. It's kept in the browser's cache and checked for new prices in the
  * background.
  *
- * Pages live in the address's #: #/sets, #/set/<slug>, #/dex, #/mon/<number>,
- * #/search, #/col, and ?c=<TCGplayer id> for a card's close-up, so the
- * phone's back button does what you'd expect.
+ * Pages live in the address's #: #/sets, #/set/<slug>, #/dex, #/mon/<number>
+ * (and /cameos, /japan), #/scan, #/search, #/col, and ?c=<TCGplayer id> for a
+ * card's close-up, so the phone's back button does what you'd expect.
  *
- * The collection is kept on the phone and, once signed in, synced with
- * collection.json in PokeSniper: the same list the dashboard's Card Counter
- * shows its ETB promos from, {"show_pct": 80, "cards": [{"key", "qty",
- * "paid", "copies"}]}, newest first. copies: what each copy cost, null when
- * not entered; qty and paid (the average) are worked out from it.
+ * The collection is kept on the phone and nowhere else: see "collection".
  */
 "use strict";
 
@@ -62,14 +58,15 @@ const rank = r => { const i = RANK.indexOf(r); return i < 0 ? 50 : i; };
 
 const SORTS = {
   set: [["num", "Number"], ["pd", "Price: high to low"], ["pa", "Price: low to high"], ["name", "Name"]],
-  mon: [["num", "Oldest first"], ["new", "Newest first"], ["pd", "Price: high to low"], ["pa", "Price: low to high"]],
+  mon: [["new", "Newest first"], ["num", "Oldest first"], ["pd", "Price: high to low"], ["pa", "Price: low to high"]],
   search: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["name", "Name"]],
   col: [["vd", "Value: high to low"], ["add", "Recently added"], ["pd", "Price: high to low"], ["set", "Set"], ["name", "Name"]],
 };
 // Variants (Poké Ball patterns, staff stamps...), reprints from Prize Packs
 // and the like, and not-tournament-legal cards (World Championship decks):
 // hidden unless switched on, remembered between visits
-const OPT = Object.assign({variants: false, reprints: false, ntl: false}, store.get("opts", {}));
+// hidden too in Search: the Japan-only cards
+const OPT = Object.assign({variants: false, reprints: false, ntl: false, japan: false}, store.get("opts", {}));
 
 /* ================================================================ data */
 let D = null;
@@ -81,6 +78,7 @@ function setData(doc) {
   const cards = doc.cards.map((r, i) => ({
     i, name: r[0], num: r[1], r: doc.rar[r[2]] ?? "", id: r[3], set: sets[r[4]], p: r[5] ?? null, dex: r[6] || [],
     v: r[7] >= 0 ? doc.var[r[7]] : "", of: r[8] ?? -1, ntl: !!r[9], date: r[10] || "",
+    k: r[12] || 0,                           // what kind of price: see KIND
     key: cardKey(r[0], r[1], sets[r[4]].slug, r[11]),
   }));
   const bySet = sets.map(() => []), byDex = new Map(), repsOf = new Map(), byId = new Map(), byKey = new Map();
@@ -93,12 +91,40 @@ function setData(doc) {
     if (c.of >= 0) { if (!repsOf.has(c.of)) repsOf.set(c.of, []); repsOf.get(c.of).push(c); }
   }
   // a Pokémon's cards oldest first; sort is stable so a set keeps its order
-  for (const list of byDex.values()) list.reverse().sort((a, b) => a.date.localeCompare(b.date));
+  const byAge = list => list.reverse().sort((a, b) => a.date.localeCompare(b.date));
+  // the Japan-only ones apart, and the cards each Pokémon is only in the
+  // picture of (its cameos), with how ("silhouette", or "")
+  const japan = new Map(), cameos = new Map(), pictured = new Map();
+  for (const [n, list] of byDex) {
+    byAge(list);
+    const jp = list.filter(c => c.set.jp);
+    if (jp.length) { japan.set(n, jp); byDex.set(n, list.filter(c => !c.set.jp)); }
+  }
+  for (const [n, flat] of Object.entries(doc.cam || {})) {
+    const list = [];
+    for (let i = 0; i < flat.length; i += 2) {
+      const c = cards[flat[i]], note = doc.notes[flat[i + 1]] || "";
+      list.push(c);
+      if (!pictured.has(c.i)) pictured.set(c.i, []);
+      pictured.get(c.i).push({n: +n, note});
+    }
+    cameos.set(+n, byAge(list.sort((a, b) => a.i - b.i)));
+  }
   const mons = new Map();
   for (const g of doc.gens) for (const [n, name, count] of g.mons) mons.set(n, {n, name, count, gen: g.gen, region: g.region});
-  D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, byKey, mons, gens: doc.gens, eras: doc.eras};
+  D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, byKey, mons, japan, cameos, pictured, gens: doc.gens, eras: doc.eras};
+  applyMyPrices();
 }
-// A card's catalog key, the one Card Counter saves: catalog.py's
+// Where a card's price comes from (build_dex.py): 0 TCGplayer's market price,
+// and for a card without one the next best thing. 5: you typed it in
+const KIND = {1: "from its last sale", 2: "estimated from other conditions", 3: "cheapest one listed", 5: "your price"};
+function applyMyPrices() {
+  for (const c of D.cards) {
+    if (c.k === 5) { c.p = null; c.k = 0; }
+    if (c.p == null && COL.data.prices[c.key]) { c.p = COL.data.prices[c.key]; c.k = 5; }
+  }
+}
+// A card's catalog key, the one the collection saves: catalog.py's
 // name-number-set, worked out the same way (slugify, search_name, number_key);
 // dex.json carries the ones made differently (row[11], without the set)
 const NOTES_RX = /\(([^)]*)\)|\[([^\]]*)\]/g;
@@ -119,7 +145,7 @@ async function boot() {
   const cache = await openCache();
   const hit = cache && await cache.match(DATA + "dex.json").catch(() => null);
   if (hit) {
-    try { setData(await hit.json()); route(); if (COL.sync) syncNow(); } catch { D = null; }
+    try { setData(await hit.json()); route(); } catch { D = null; }
   }
   checkForUpdate(!D);
 }
@@ -132,13 +158,14 @@ async function checkForUpdate(first, bust) {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const text = await r.text();
     const doc = JSON.parse(text);
-    if (D && doc.prices === D.raw.prices && doc.catalog === D.raw.catalog) return false;
+    if (D && doc.prices === D.raw.prices && doc.catalog === D.raw.catalog && doc.rev === D.raw.rev) { if (bust) forgetConds(); return false; }
+    const newPrices = D && doc.prices !== D.raw.prices;
     const cache = await openCache();
     cache?.put(DATA + "dex.json", new Response(text, {headers: {"content-type": "application/json"}})).catch(() => {});
     const had = !!D;
     setData(doc);
-    COND.clear();
-    if (had) { rerender(); toast("Prices updated"); } else { route(); if (COL.sync) syncNow(); }
+    forgetConds();
+    if (had) { rerender(); if (newPrices || bust) toast(`Prices updated: ${priceAt(doc.prices)}`); } else route();
     return true;
   } catch (e) {
     if (first && !D) main.innerHTML = `<div class="empty">Couldn't load the cards: ${esc(e.message)}.<br>Check your connection and pull to reload.</div>`;
@@ -150,6 +177,11 @@ document.addEventListener("visibilitychange", () => {
 
 // prices by condition, one small file per set, fetched when a card is opened
 const COND = new Map();
+function forgetConds() {
+  COND.clear(); CV.clear();
+  const c = sheetCard;
+  if (c) condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
+}
 function condFor(c) {
   const slug = c.set.slug;
   if (!COND.has(slug)) COND.set(slug, (async () => {
@@ -167,7 +199,7 @@ function condFor(c) {
       return null;
     }
   })());
-  return COND.get(slug).then(m => m && (m[c.id] || {}));
+  return COND.get(slug).then(m => { if (m) CV.set(c.id, m[c.id]?.v || {}); return m && (m[c.id] || {}); });
 }
 
 /* ================================================================ routing */
@@ -180,12 +212,12 @@ let forward = false, sheetPushed = false;
 function parseHash() {
   const [path, qs] = (location.hash.slice(1) || "/sets").split("?");
   const parts = path.split("/").filter(Boolean);
-  const kind = ["sets", "set", "dex", "mon", "search", "col", "about"].includes(parts[0]) ? parts[0] : "sets";
-  return {path: "/" + (parts.length ? parts.join("/") : "sets"), kind, arg: parts[1] ? decodeURIComponent(parts[1]) : null,
+  const kind = ["sets", "set", "dex", "mon", "scan", "search", "col", "about"].includes(parts[0]) ? parts[0] : "sets";
+  return {path: "/" + (parts.length ? parts.join("/") : "sets"), kind, arg: parts[1] ? decodeURIComponent(parts[1]) : null, sub: parts[2] || "",
           card: new URLSearchParams(qs || "").get("c")};
 }
 function remember() {
-  if (CUR.path) MEM.set(CUR.path, {y: window.scrollY, drawn: CUR.drawn, f: CUR.f});
+  if (CUR.path && CUR.kind !== "scan") MEM.set(CUR.path, {y: window.scrollY, drawn: CUR.drawn, f: CUR.f});
 }
 function route() {
   if (!D) return;
@@ -217,9 +249,13 @@ function draw(r) {
   for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === tab);
   $("#back").classList.toggle("hidden", !["set", "mon", "about"].includes(r.kind));
   $("#info").classList.toggle("hidden", r.kind === "about");
+  if (r.kind !== "col") endSelect();
+  if (r.kind !== "scan") stopCamera();
+  $("#bar").classList.toggle("over", r.kind === "scan");
   if (r.kind === "set") viewSet(r.arg);
   else if (r.kind === "about") viewAbout();
-  else if (r.kind === "mon") viewMon(+r.arg);
+  else if (r.kind === "mon") viewMon(+r.arg, r.sub);
+  else if (r.kind === "scan") viewScan();
   else if (r.kind === "dex") viewDex();
   else if (r.kind === "search") viewSearch();
   else if (r.kind === "col") viewCol();
@@ -266,12 +302,14 @@ function viewSets() {
     const words = fold(f.q).split(/\s+/).filter(Boolean);
     const ok = s => words.every(w => fold(`${s.name} ${s.code || ""} ${s.era}`).includes(w));
     // sets with a logo by era, then the rest (promos, kits, reprint groups)
-    const eras = D.eras.map(e => ({name: e.name, sets: e.sets.map(i => D.sets[i]).filter(ok)}));
+    const japan = D.sets.filter(s => s.jp && ok(s));
+    const eras = D.eras.filter(e => !e.jp).map(e => ({name: e.name, sets: e.sets.map(i => D.sets[i]).filter(ok)}));
     const main_ = eras.map(e => [e, e.sets.filter(isMain)]).filter(([, s]) => s.length);
     const more = eras.map(e => [e, e.sets.filter(s => !isMain(s))]).filter(([, s]) => s.length);
     list.innerHTML = main_.map(([e, s]) => `<section class="era"><h2>${esc(e.name)}</h2><div class="sgrid">${s.map(tile).join("")}</div></section>`).join("") +
       (more.length ? `<section class="era"><h2>Promos, kits &amp; reprints</h2>${more.map(([e, s]) =>
-        `<h3>${esc(e.name)}</h3><div class="sgrid bare">${s.map(tile).join("")}</div>`).join("")}</section>` : "") ||
+        `<h3>${esc(e.name)}</h3><div class="sgrid bare">${s.map(tile).join("")}</div>`).join("")}</section>` : "") +
+      (japan.length ? `<section class="era"><h2>Only in Japan</h2><h3>Cards that were never printed in English</h3><div class="sgrid bare tall">${japan.map(tile).join("")}</div></section>` : "") ||
       `<div class="empty">No sets match.</div>`;
   };
   wireSearch(v => { f.q = v; fill(); });
@@ -348,16 +386,30 @@ function viewSet(slug) {
     base: list, isRep: c => reps.has(c), kind: "set", placeholder: `Search ${s.name}`, showSet: c => reps.has(c), progress: true,
   });
 }
-function viewMon(n) {
+// a Pokémon's page: its cards, its cameos on other cards, and the ones that
+// only came out in Japan
+function viewMon(n, sub) {
   const m = D.mons.get(n);
   if (!m) return location.replace("#/dex");
+  const cameos = D.cameos.get(n) || [], japan = D.japan.get(n) || [];
+  const parts = [["", "Cards", m.count], ["cameos", "Cameos", cameos.length], ["japan", "Only in Japan", japan.length]];
+  const note = c => D.pictured.get(c.i)?.find(x => x.n === n)?.note;
   setTitle(m.name, dexNo(n));
   cardList({
     hero: `<div class="hero"><div class="art"><img src="${artwork(n)}" alt=""></div>
-      <div><h1>${esc(m.name)}</h1><div class="sub">${dexNo(n)} · Gen ${ROMAN[m.gen] || m.gen}${m.region ? " · " + esc(m.region) : ""} · ${plural(m.count, "card")}</div></div></div>`,
-    base: D.byDex.get(n) || [], kind: "mon", placeholder: `Search ${m.name} cards`, showSet: () => true,
-    empty: `No ${esc(m.name)} cards yet.`, progress: true,
+      <div><h1>${esc(m.name)}</h1><div class="sub">${dexNo(n)} · Gen ${ROMAN[m.gen] || m.gen}${m.region ? " · " + esc(m.region) : ""} · ${plural(m.count, "card")}</div></div></div>
+      <div class="seg">${parts.map(([k, t, c]) => `<button class="${k === sub ? "on" : ""}" data-seg="${k}" ${c || k === sub || !k ? "" : "disabled"}>${t}<span>${c.toLocaleString()}</span></button>`).join("")}</div>
+      ${sub === "cameos" ? `<div class="note pad">Cards with ${esc(m.name)} in the picture that aren't ${esc(m.name)} cards. From RotomAmiti's Cameo Pokémon Card Database.</div>`
+        : sub === "japan" ? `<div class="note pad">${esc(m.name)} cards that were never printed in English.</div>` : ""}`,
+    base: sub === "cameos" ? cameos : sub === "japan" ? japan : D.byDex.get(n) || [],
+    kind: "mon", placeholder: `Search ${sub === "cameos" ? `${m.name} cameos` : `${m.name} cards`}`, showSet: () => true,
+    subOf: sub === "cameos" ? c => note(c) ? `${note(c)} · ${c.set.name}` : c.set.name : null,
+    empty: sub === "cameos" ? `No ${esc(m.name)} cameos found.` : `No ${esc(m.name)} cards ${sub ? "only in Japan" : "yet"}.`, progress: true,
   });
+  $(".seg").onclick = e => {
+    const b = e.target.closest("[data-seg]");
+    if (b && b.dataset.seg !== sub) location.replace(`#/mon/${n}${b.dataset.seg ? "/" + b.dataset.seg : ""}`);
+  };
 }
 let searchText = "";
 function viewSearch() {
@@ -367,7 +419,7 @@ function viewSearch() {
   if (!input.value && !matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
-function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false}) {
+function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null}) {
   const sorts = SORTS[kind];
   const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", rar: [], own: "",
     sort: sorts.some(([v]) => v === store.get("sort." + kind)) ? store.get("sort." + kind) : sorts[0][0]};
@@ -382,8 +434,8 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   const progressLine = () => {
     if (!progress) return;
     const have = tog.filter(owned), pct = tog.length ? have.length / tog.length : 0;
-    const worth = have.reduce((t, c) => t + (c.p || 0) * owned(c).qty, 0);
-    $("#have").innerHTML = `<div class="hline"><span>You have <b>${have.length.toLocaleString()}</b> of ${tog.length.toLocaleString()}${have.length ? ` · ${Math.floor(pct * 100)}%` : ""}</span>${have.length ? `<span>${money(worth)}</span>` : ""}</div>
+    const total = have.reduce((t, c) => t + worth(c, owned(c).copies), 0);
+    $("#have").innerHTML = `<div class="hline"><span>You have <b>${have.length.toLocaleString()}</b> of ${tog.length.toLocaleString()}${have.length ? ` · ${Math.floor(pct * 100)}%` : ""}</span>${have.length ? `<span>${money(total)}</span>` : ""}</div>
       <div class="meter"><i style="width:${(pct * 100).toFixed(1)}%"></i></div>`;
     $("#have").classList.toggle("hidden", !tog.length);
     for (const [k, n] of [["have", have.length], ["need", tog.length - have.length]]) {
@@ -394,13 +446,15 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   CUR.progress = progressLine;
   const update = () => {
     const okV = c => !filters || OPT.variants || !c.v, okN = c => !filters || OPT.ntl || !c.ntl, okR = c => !filters || OPT.reprints || !rep(c);
+    const okJ = c => !search || OPT.japan || !c.set.jp;
     const words = fold(f.q).split(/\s+/).filter(Boolean);
     const idle = search && !words.length && !f.rar.length;
     // the toggles and their counts, for what's here
     const opts = [["variants", "Variants", base.filter(c => c.v && okN(c) && okR(c)).length],
                   ["reprints", "Reprints", base.filter(c => rep(c) && okV(c) && okN(c)).length],
-                  ["ntl", "Not legal", base.filter(c => c.ntl && okV(c) && okR(c)).length]].filter(o => filters && o[2]);
-    let list = tog = base.filter(c => okV(c) && okN(c) && okR(c));
+                  ["ntl", "Not legal", base.filter(c => c.ntl && okV(c) && okR(c)).length],
+                  ["japan", "Only in Japan", search ? base.filter(c => c.set.jp).length : 0]].filter(o => filters && o[2]);
+    let list = tog = base.filter(c => okV(c) && okN(c) && okR(c) && okJ(c));
     const ownChips = progress && tog.length ? [["have", "Have"], ["need", "Need"]].map(([k, t]) =>
       `<button class="chip ${f.own === k ? "on" : ""}" data-ownf="${k}">${t}<span class="n"></span></button>`).join("") : "";
     $("#opts").innerHTML = ownChips + opts.map(([k, t, n]) => `<button class="chip opt ${OPT[k] ? "on" : ""}" data-opt="${k}">${t}<span class="n">${n.toLocaleString()}</span></button>`).join("");
@@ -422,12 +476,12 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     $("#rar").classList.toggle("hidden", !$("#rar").innerHTML);
     if (f.rar.length) list = list.filter(c => f.rar.includes(c.r));
     if (f.own) list = list.filter(c => !!owned(c) === (f.own === "have"));
-    const worth = c => (c.p || 0) * (owned(c)?.qty || 1);
+    const value = new Map(kind === "col" ? list.map(c => [c, worth(c, copiesHere(c))]) : []);
     const by = {
       pd: (a, b) => (b.p ?? -1) - (a.p ?? -1),
       pa: (a, b) => (a.p ?? 1e9) - (b.p ?? 1e9),
       name: (a, b) => a.name.localeCompare(b.name) || a.i - b.i,
-      vd: (a, b) => worth(b) - worth(a),
+      vd: (a, b) => value.get(b) - value.get(a),
       add: (a, b) => COL.order.get(a.key) - COL.order.get(b.key),
       set: (a, b) => a.set.i - b.set.i || a.i - b.i,
     }[f.sort];
@@ -446,13 +500,13 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     if (idle) list = [];
     CUR.shown = list;
     // on the Collection page, every copy you have
-    const n = kind === "col" ? list.reduce((t, c) => t + (owned(c)?.qty || 1), 0) : list.length;
-    const total = list.reduce((t, c) => t + (c.p || 0) * (kind === "col" ? owned(c)?.qty || 1 : 1), 0);
+    const n = kind === "col" ? list.reduce((t, c) => t + copiesHere(c).length, 0) : list.length;
+    const total = list.reduce((t, c) => t + (kind === "col" ? value.get(c) : c.p || 0), 0);
     $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · ${money(total)} total` : "";
     progressLine();
     $("#grid").innerHTML = "";
     CUR.drawn = 0;
-    CUR.tile = c => tile(c, showSet(c));
+    CUR.tile = c => tile(c, subOf ? subOf(c) : showSet(c) ? c.set.name : short(c.r));
     if (idle) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">Type a card's name, number or set. Or pick a rarity above to see every one, like every SIR by price.</div>`;
     else if (!list.length) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">${!base.length ? empty : f.own === "need" && tog.length && tog.every(owned) ? "You have every one. Nice." : "No cards match."}</div>`;
     else drawMore();
@@ -481,11 +535,12 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     if (!b) return;
     const c = D.cards[+b.dataset.i];
     // the corner +: add it without opening it (a card you have opens, to change)
-    if (e.target.closest(".own") && !owned(c)) {
-      setOwned(c, [null]);
-      toast(`Added ${c.name}`, () => setOwned(c, []));
-      return;
+    if (SEL.on) {
+      if (SEL.ids.has(c.i)) SEL.ids.delete(c.i); else SEL.ids.add(c.i);
+      b.classList.toggle("picked", SEL.ids.has(c.i));
+      return drawSelBar();
     }
+    if (e.target.closest(".own") && !owned(c)) return addCard(c);
     // a second tap on the same card soon after: mark it owned instead of
     // opening it, so a single tap waits a moment to see if another comes
     if (TAP.i === c.i && TAP.t) { clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1; return markOwned(c); }
@@ -501,19 +556,22 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
 const TAP = {i: -1, t: 0};
 function markOwned(c) {
   if (owned(c)) return toast(`You already have ${c.name}`);
-  setOwned(c, [null]);
-  toast(`Added ${c.name}`, () => setOwned(c, []));
+  addCard(c);
   $(`#grid [data-i="${c.i}"]`)?.classList.add("pop");
 }
 // where the list starts, to scroll back to after changing a filter
 const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight : 0; };
-function tile(c, withSet) {
-  const q = owned(c)?.qty || 0;
-  return `<button class="card ${q ? "mine" : ""}" data-i="${c.i}"><div class="art"><img src="${cardImg(c.id)}" alt="" loading="lazy" decoding="async">
+// on the Collection page the price is what your copies are worth, each in its
+// condition; ~ marks a price that isn't TCGplayer's market one
+function tile(c, sub) {
+  const mine = copiesHere(c), q = mine.length, col = CUR.kind === "col" && q;
+  const est = c.k > 0 || (col && mine.some(x => condPrice(c, x.cond).est));
+  const conds = col ? [...new Set(mine.map(x => x.cond))].filter(k => k !== "NM") : [];
+  return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${cardImg(c.id)}" alt="" loading="lazy" decoding="async">
       <span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span></div>
     <div class="nm">${esc(c.name)}</div>
-    <div class="meta"><span>${esc(c.num)}</span><span class="pr">${money(c.p)}</span></div>
-    <div class="sub">${esc(withSet ? c.set.name : short(c.r))}</div></button>`;
+    <div class="meta"><span>${esc([c.num, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && c.p != null ? "~" : ""}${money(col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : c.p)}</span></div>
+    <div class="sub">${esc(sub)}</div></button>`;
 }
 const PAGE = 60;
 function drawMore() {
@@ -543,64 +601,87 @@ function stickyShadow() {
 }
 
 /* ================================================================ collection */
-// data: collection.json's shape, kept on the phone. pending: changes made here
-// that GitHub hasn't got yet (key -> its entry, or null when taken out);
-// each sync lays them over GitHub's copy, so the dashboard's edits and these
-// both survive. sync: {token, repo} once signed in.
+// Kept on this phone only: {"v": 2, "cards": [{"key", "copies": [{"paid",
+// "cond", "pf"}]}], "portfolios": [{"id", "name"}], "prices": {key: price}},
+// cards newest first. Each copy of a card is its own: what it cost (null when
+// not entered), its condition, and the portfolios it's in. A copy can be in
+// any number of portfolios and still counts once in the whole collection.
+// prices: your own price for a card TCGplayer has none for.
 const MAX_COPIES = 999;                      // of one card
-function entry(key, copies) {
-  const known = copies.filter(v => v != null);
-  return {key, qty: copies.length, paid: known.length ? Math.round(known.reduce((t, v) => t + v, 0) / known.length * 100) / 100 : null, copies};
+const CONDS = [["NM", "Near Mint"], ["LP", "Lightly Played"], ["MP", "Moderately Played"], ["HP", "Heavily Played"], ["DMG", "Damaged"]];
+const isCond = k => CONDS.some(([c]) => c === k);
+// a saved copy; before 2.0 it was only what it cost, and before 1.4 a card
+// had one price for all of them
+function readCopy(v) {
+  const o = v && typeof v === "object" ? v : {paid: v};
+  return {paid: o.paid == null || o.paid === "" || !(+o.paid >= 0) ? null : +o.paid, cond: isCond(o.cond) ? o.cond : "NM",
+          pf: Array.isArray(o.pf) ? [...new Set(o.pf.map(String))] : []};
 }
-// a saved entry; one from before copies had their own prices has only qty and paid
 function readEntry(e) {
-  const price = v => v == null || v === "" || !(+v >= 0) ? null : +v;
-  return entry(e.key, Array.isArray(e.copies) && e.copies.length ? e.copies.slice(0, MAX_COPIES).map(price)
-    : Array(Math.min(MAX_COPIES, Math.max(1, Math.floor(+e.qty) || 1))).fill(price(e.paid)));
+  return {key: String(e.key), copies: Array.isArray(e.copies) && e.copies.length ? e.copies.slice(0, MAX_COPIES).map(readCopy)
+    : Array.from({length: Math.min(MAX_COPIES, Math.max(1, Math.floor(+e.qty) || 1))}, () => readCopy(e.paid))};
 }
-// what was paid for a card, on the copies with a price
-function paidFor(e) {
-  const known = e.copies.filter(v => v != null);
-  return {n: known.length, sum: known.reduce((t, v) => t + v, 0)};
+function readCollection(doc) {
+  const portfolios = (Array.isArray(doc.portfolios) ? doc.portfolios : []).filter(p => p && p.id && p.name).map(p => ({id: String(p.id), name: String(p.name)}));
+  const known = new Set(portfolios.map(p => p.id));
+  const cards = (Array.isArray(doc.cards) ? doc.cards : []).filter(e => e && e.key).map(readEntry);
+  for (const e of cards) for (const x of e.copies) x.pf = x.pf.filter(id => known.has(id));
+  const prices = {};
+  for (const [k, v] of Object.entries(doc.prices || {})) if (+v > 0) prices[k] = +v;
+  return {v: 2, cards, portfolios, prices};
 }
-const COL = {
-  data: Object.assign({show_pct: 80, cards: []}, store.get("col", {})),
-  pending: store.get("colPending", {}),
-  sync: store.get("sync", null),
-  map: new Map(), order: new Map(),
-  state: "", at: 0, error: "", timer: 0, saving: false, again: false, note: "",
-};
-COL.data.cards = COL.data.cards.map(readEntry);
+const COL = {data: null, map: new Map(), order: new Map(), pf: null};
+{
+  const saved = store.get("col", null);
+  if (saved && saved.v !== 2) store.set("col.before2", saved);        // as it was, just in case
+  COL.data = readCollection(saved || {});
+  COL.pf = store.get("pf", null);
+  if (!COL.data.portfolios.some(p => p.id === COL.pf)) COL.pf = null;
+  // signing in to sync is gone (2.0): don't leave its token on the phone
+  for (const k of ["sync", "colPending", "refresh"]) try { localStorage.removeItem("cardex." + k); } catch {}
+}
+const portfolio = id => COL.data.portfolios.find(p => p.id === id) || null;
 function colIndex() {
   COL.map = new Map(COL.data.cards.map(e => [e.key, e]));
   COL.order = new Map(COL.data.cards.map((e, i) => [e.key, i]));
 }
 colIndex();
 const owned = c => COL.map.get(c.key);
-function colPersist() { store.set("col", COL.data); store.set("colPending", COL.pending); }
+// the copies of a card that count here: on the Collection page only the open
+// portfolio's, everywhere else all of them
+const copiesIn = (e, pf) => !e ? [] : pf ? e.copies.filter(x => x.pf.includes(pf)) : e.copies;
+const copiesHere = c => copiesIn(owned(c), CUR.kind === "col" ? COL.pf : null);
+function colPersist() {
+  try { localStorage.setItem("cardex.col", JSON.stringify(COL.data)); }
+  catch { toast("Couldn't save: this phone's storage for Cardex is full or turned off."); }
+}
+// a new copy, in the portfolio you have open
+const newCopy = (cond = "NM") => ({paid: null, cond, pf: COL.pf ? [COL.pf] : []});
 
-// copies: what each copy cost (null: not entered); none takes the card out.
-// typing: a price box did it, so the box it's in isn't redrawn
+// what was paid, on the copies with a price
+function paidFor(c, copies) {
+  const known = copies.filter(x => x.paid != null);
+  return {n: known.length, sum: known.reduce((t, x) => t + x.paid, 0), worth: worth(c, known)};
+}
+
+// copies: the card's copies now; none takes it out. typing: a price box did
+// it, so the box it's in isn't redrawn
 function setOwned(c, copies, typing) {
   const e = COL.map.get(c.key);
   if (!copies.length) {
     if (!e) return;
     COL.data.cards = COL.data.cards.filter(x => x !== e);
-    COL.pending[c.key] = null;
-    COL.note = `take out ${c.name}`;
-  } else {
-    const now = entry(c.key, copies.slice(0, MAX_COPIES));
-    if (!e) {
-      COL.data.cards.unshift(now);
-      COL.note = `add ${c.name}`;
-    } else {
-      Object.assign(e, now);
-      COL.note = COL.note || `${c.name}`;
-    }
-    COL.pending[c.key] = now;
-  }
+  } else if (!e) COL.data.cards.unshift({key: c.key, copies: copies.slice(0, MAX_COPIES)});
+  else e.copies = copies.slice(0, MAX_COPIES);
   colIndex(); colPersist(); colChanged([c], typing);
-  if (COL.sync) { clearTimeout(COL.timer); COL.timer = setTimeout(syncNow, 1500); }
+  loadConds([c]);
+}
+function addCard(c, cond) {
+  const was = owned(c)?.copies || [];
+  setOwned(c, [...was, newCopy(cond)]);
+  toast(`Added ${c.name}${COL.pf ? ` to ${portfolio(COL.pf).name}` : ""}`, () => setOwned(c, was));
+  // ask the browser not to clear it when the phone runs low on space
+  navigator.storage?.persist?.().catch(() => {});
 }
 // redraw what shows the cards that changed: their tiles, the progress line,
 // the open close-up, or the whole Collection page
@@ -614,158 +695,48 @@ function colChanged(cards, typing) {
   }
   CUR.progress?.();
   if (sheetCard) {
-    // nor while a price is being typed: a sync finishing would wipe it
+    // nor while a price is being typed
     const boxes = $("#ownbox").querySelectorAll("[data-copy]"), e = owned(sheetCard);
-    if (e && boxes.length === e.qty && (typing || document.activeElement?.matches("#ownbox [data-copy]"))) $("#own-note").innerHTML = ownNote(sheetCard);
+    if (e && boxes.length === e.copies.length && (typing || document.activeElement?.matches("#ownbox [data-copy]"))) $("#own-note").innerHTML = ownNote(sheetCard);
     else $("#ownbox").innerHTML = ownBox(sheetCard);
   }
   if (CUR.kind === "col") { clearTimeout(colRedraw); colRedraw = setTimeout(rerender, sheetCard ? 0 : 250); }
 }
 
-/* ---- syncing with Card Counter (collection.json in PokeSniper) */
-async function ghApi(path, opts = {}) {
-  const r = await fetch(`https://api.github.com/repos/${COL.sync.repo}${path}`, {
-    method: opts.method || "GET", cache: "no-store",
-    headers: {Authorization: `Bearer ${COL.sync.token}`, Accept: "application/vnd.github+json",
-              ...(opts.body ? {"Content-Type": "application/json"} : {})},
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  if (!r.ok) {
-    const e = new Error((await r.json().catch(() => ({}))).message || `GitHub said ${r.status}`);
-    e.status = r.status;
-    throw e;
-  }
-  return r.json();
+/* ---- a price for each condition */
+// what a worse copy goes for next to Near Mint, for a condition TCGplayer has
+// no price for (card_hunter.py and build_dex.py use the same)
+const SHARE = {NM: 1, LP: .8, MP: .6, HP: .4, DMG: .25};
+const CV = new Map();                        // card id -> its {printing: {NM: [price, sold]}}, once loaded
+// the printing a card's own price is for: the regular one, not a reverse holo
+function mainPrinting(c, v) {
+  const all = Object.keys(v || {}), reg = all.filter(k => !/reverse|ball|pattern/i.test(k)), off = k => Math.abs((v[k].NM?.[0] ?? 1e9) - (c.p ?? 0));
+  return (reg.length ? reg : all).sort((a, b) => off(a) - off(b))[0] || null;
 }
-const b64 = text => {
-  const b = new TextEncoder().encode(text);
-  let s = "";
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), ch => ch.charCodeAt(0)));
-// GitHub's copy with this phone's changes on top
-function withPending(doc) {
-  const cards = (doc.cards || []).map(readEntry);
-  for (const [key, v] of Object.entries(COL.pending)) {
-    const at = cards.findIndex(e => e.key === key);
-    if (v === null) { if (at >= 0) cards.splice(at, 1); }
-    else if (at >= 0) cards[at] = readEntry({...v, key});
-    else cards.unshift(readEntry({...v, key}));
-  }
-  return {...doc, show_pct: doc.show_pct ?? 80, cards};
+// {p, est}: the price of a copy in this condition, est when it's worked out
+// from the nearest condition that has one
+function condPrice(c, code, row) {
+  if (row === undefined) { const v = CV.get(c.id), k = mainPrinting(c, v); row = k ? v[k] : null; if (code === "NM" && c.p != null) return {p: c.p, est: c.k > 0}; }
+  if (row?.[code]) return {p: row[code][0], est: false};
+  const at = CONDS.findIndex(([k]) => k === code);
+  const known = CONDS.map(([k], i) => ({k, far: Math.abs(i - at), p: row?.[k]?.[0] ?? (k === "NM" ? c.p : null)})).filter(x => x.p != null).sort((a, b) => a.far - b.far)[0];
+  return known ? {p: Math.max(.01, Math.round(known.p * SHARE[code] / SHARE[known.k] * 100) / 100), est: true} : {p: null, est: false};
 }
-async function syncNow() {
-  if (!COL.sync) return;
-  clearTimeout(COL.timer);
-  if (COL.saving) { COL.again = true; return; }
-  COL.saving = true; COL.state = "Syncing…"; COL.error = ""; showSyncState();
-  const sent = JSON.parse(JSON.stringify(COL.pending)), note = COL.note;
-  COL.note = "";
-  try {
-    for (let attempt = 0; ; attempt++) {
-      let doc = {show_pct: 80, cards: []}, sha;
-      try {
-        const f = await ghApi("/contents/collection.json?ref=main");
-        doc = JSON.parse(unb64(f.content)); sha = f.sha;
-      } catch (e) { if (e.status !== 404) throw e; }
-      const merged = withPending(doc);
-      if (Object.keys(sent).length) {
-        const body = {show_pct: merged.show_pct, cards: merged.cards};
-        try {
-          await ghApi("/contents/collection.json", {method: "PUT", body: {
-            message: `Cardex: ${note || "Card Counter"}`, content: b64(JSON.stringify(body, null, 2) + "\n"), sha, branch: "main"}});
-        } catch (e) {
-          if ((e.status === 409 || e.status === 422) && attempt < 2) continue;      // changed meanwhile: again
-          throw e;
-        }
-      }
-      // done with what was sent, unless it changed again while saving
-      for (const [k, v] of Object.entries(sent)) if (JSON.stringify(COL.pending[k]) === JSON.stringify(v)) delete COL.pending[k];
-      COL.data = withPending(merged);
-      break;
-    }
-    colIndex(); colPersist();
-    COL.state = "Synced"; COL.at = Date.now();
-    colChanged();
-  } catch (e) {
-    COL.error = e.status === 401 ? "GitHub didn't accept the token (expired or revoked?). Sign in again with a new one."
-      : e.status === 403 || e.status === 404 ? `Can't save to ${COL.sync.repo} with this token: it needs Contents: Read and write on it.`
-      : `Couldn't sync: ${e.message}. Your changes are kept on this phone and go up next time.`;
-    COL.state = "";
-    if (Object.keys(sent).length && !COL.note) COL.note = note;
-  } finally {
-    COL.saving = false;
-    showSyncState();
-    if (COL.again) { COL.again = false; syncNow(); }
-  }
-}
-document.addEventListener("visibilitychange", () => {
-  if (!COL.sync || !D) return;
-  if (document.visibilityState === "hidden") { if (COL.timer) syncNow(); }
-  else if (Date.now() - COL.at > 60e3) syncNow();
-});
-// the dashboard's sign-in, when it's in this browser (same github.io origin)
-function dashboardSignin() {
-  try {
-    const token = JSON.parse(localStorage.getItem("ps_token") || "null");
-    const repo = JSON.parse(localStorage.getItem("ps_repo") || "null");
-    return token && token !== "demo" ? {token, repo: repo || "giraffeo182/PokeSniper"} : null;
-  } catch { return null; }
-}
-async function connect(token, repo) {
-  COL.sync = {token: token.trim(), repo: repo.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "")};
-  try {
-    const r = await ghApi("");
-    if (!r.permissions?.push) throw new Error("This token can read the repo but can't save to it. It needs Contents: Read and write.");
-  } catch (e) {
-    COL.sync = null;
-    throw e.status === 401 ? new Error("GitHub didn't accept that token. Copy it again; it starts with github_pat_.")
-      : e.status === 404 ? new Error(`Can't see ${repo}. Check the name, and that the token has access to it.`) : e;
-  }
-  store.set("sync", COL.sync);
-  await syncNow();
-  rerender();
-}
-const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
-function syncText() {
-  if (COL.error) return COL.error;
-  if (COL.state === "Syncing…") return "Syncing…";
-  const waiting = Object.keys(COL.pending).length;
-  return waiting ? `${plural(waiting, "change")} waiting to sync` : COL.at ? `Synced ${ago(COL.at)}` : "Not synced yet";
-}
-function showSyncState() {
-  const el = $("#syncstate");
-  if (el) { el.textContent = syncText(); el.classList.toggle("err", !!COL.error); }
-}
-function syncPanel() {
-  if (COL.sync) return `<div class="panel"><div><b>Synced with Card Counter</b> <span class="muted">· ${esc(COL.sync.repo)}</span></div>
-      <div class="muted ${COL.error ? "err" : ""}" id="syncstate">${esc(syncText())}</div>
-      <div class="links"><button class="btn" id="sync-now">Sync now</button><button class="btn" id="sync-off">Stop syncing</button></div></div>`;
-  const dash = dashboardSignin();
-  return `<div class="panel"><div><b>Saved on this phone only</b></div>
-      <div class="muted">Sync with Card Counter in PokeSniper to back it up and see the same collection on the dashboard.</div>
-      ${dash ? `<div class="links"><button class="btn primary" id="sync-dash">Use the dashboard's sign-in</button></div>` : ""}
-      ${dash ? "" : `<div class="links"><button class="btn primary" id="sync-open">Sign in to sync</button></div>`}
-      <details id="sync-form" class="${dash ? "" : "solo"}"><summary>${dash ? "Or sign in with a token" : "Sign in with a token"}</summary>
-        <div class="form">
-          <input id="sync-repo" value="giraffeo182/PokeSniper" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Repo">
-          <input id="sync-token" type="password" placeholder="github_pat_…" autocomplete="off" aria-label="Token">
-          <button class="btn primary" id="sync-go">Sync</button>
-          <div class="note">The token the dashboard signs in with (Contents: Read and write on PokeSniper). It's kept on this device only.</div>
-          <div class="note err" id="sync-err"></div>
-        </div></details></div>`;
+const worth = (c, copies) => copies.reduce((t, x) => t + (condPrice(c, x.cond).p || 0), 0);
+// the condition prices the collection needs: only for copies that aren't Near
+// Mint, whose price is the card's own
+async function loadConds(cards) {
+  const need = cards.filter(c => !CV.has(c.id) && owned(c)?.copies.some(x => x.cond !== "NM"));
+  if (!need.length) return;
+  await Promise.all(need.map(condFor));
+  colChanged(cards);
 }
 
-/* ---- when prices were last updated, and fetching new ones now */
-// "Refresh now" starts the same prices-only run as the dashboard's Refresh
-// prices button (scan.yml in the runner repo, which republishes Cardex's data
-// at the end), watches it, then loads the new prices. It needs a sign-in:
-// Cardex's, or the dashboard's in this browser. Without one it only checks
-// for prices newer than the ones on the phone.
-const PR = {busy: false, text: ""};
-const WORKFLOW = "scan.yml";
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* ---- when prices were last updated, and getting newer ones */
+// The runs put TCGplayer's new prices on Cardex's data branch within about an
+// hour of them coming out (once a day, about 4pm Eastern). The refresh button
+// gets the newest there are, past every cache.
+const PR = {busy: false};
 const priceAt = iso => new Date(iso).toLocaleString("en-US", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
 function since(iso) {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60e3);
@@ -776,106 +747,39 @@ function since(iso) {
 }
 const priceBar = () => `<div class="panel pricebar"><div class="prow">
     <div class="ptxt"><b>Prices</b><span class="muted" data-price-age></span></div>
-    <button class="btn" data-refresh>Refresh now</button></div></div>`;
+    <button class="btn" data-refresh><span>Refresh</span></button></div></div>`;
 function renderPriceBar() {
   const at = D?.raw.prices;
   for (const el of document.querySelectorAll("[data-price-age]")) {
-    el.textContent = PR.busy ? PR.text : at ? `Updated ${priceAt(at)} · ${since(at)}` : "Not fetched yet";
+    el.textContent = PR.busy ? "Checking for new prices…" : at ? `Updated ${priceAt(at)} · ${since(at)}` : "Not fetched yet";
     el.classList.toggle("warn", !PR.busy && !!at && Date.now() - Date.parse(at) > 36 * 3600e3);
-    el.title = "TCGplayer's market prices. They put out new ones once a day, about 4pm Eastern.";
   }
-  for (const b of document.querySelectorAll("[data-refresh]")) { b.disabled = PR.busy; b.textContent = PR.busy ? "Refreshing…" : "Refresh now"; }
+  for (const b of document.querySelectorAll("[data-refresh]")) { b.disabled = PR.busy; b.classList.toggle("busy", PR.busy); }
 }
 setInterval(renderPriceBar, 60e3);
-function prStep(text) { PR.text = text; renderPriceBar(); }
-
-async function ghAs(who, path, opts = {}) {
-  const r = await fetch(`https://api.github.com${path}`, {
-    method: opts.method || "GET", cache: "no-store",
-    headers: {Authorization: `Bearer ${who.token}`, Accept: "application/vnd.github+json",
-              ...(opts.body ? {"Content-Type": "application/json"} : {})},
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  if (!r.ok) {
-    const e = new Error((await r.json().catch(() => ({}))).message || `GitHub said ${r.status}`);
-    e.status = r.status;
-    throw e;
-  }
-  return r.status === 204 ? null : r.json();
-}
-// settings.json's runner_repo: the repo whose Actions run the scans
-async function runnerRepo(who) {
+async function refreshPrices() {
+  if (PR.busy || !D) return;
+  PR.busy = true; renderPriceBar();
   try {
-    const f = await ghAs(who, `/repos/${who.repo}/contents/settings.json`);
-    const text = new TextDecoder().decode(Uint8Array.from(atob(f.content.replace(/\s/g, "")), ch => ch.charCodeAt(0)));
-    return (JSON.parse(text).runner_repo || "").trim() || who.repo;
-  } catch { return who.repo; }
-}
-async function pricesRun(who, runner, test) {
-  const r = await ghAs(who, `/repos/${runner}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&per_page=10`);
-  return r.workflow_runs.find(x => x.display_title === "Refresh prices" && test(x)) || null;
-}
-// resume: {runner, id} of a refresh this phone started before it was closed
-async function refreshPrices(resume) {
-  if (PR.busy) return;
-  const who = COL.sync || dashboardSignin(), before = D?.raw.prices;
-  PR.busy = true; prStep("Checking for new prices…");
-  try {
-    if (!who) {
-      if (!await checkForUpdate(false, true)) toast("Already up to date. Sign in on Collection to fetch new ones.");
-      return;
-    }
-    let runner = resume?.runner, run = resume ? {id: resume.id} : null;
-    if (!run) {
-      runner = await runnerRepo(who);
-      run = await pricesRun(who, runner, x => x.status !== "completed");   // one going already: wait for it
-    }
-    if (!run) {
-      prStep("Starting a price refresh on GitHub…");
-      const clicked = Date.now();
-      await ghAs(who, `/repos/${runner}/actions/workflows/${WORKFLOW}/dispatches`, {method: "POST", body: {ref: "main",
-        inputs: {etb: "false", hunter: "false", email: "false", hunter_args: "", prices_only: "true"}}});
-      for (let i = 0; i < 12 && !run; i++) {         // GitHub doesn't say which run it started
-        await sleep(i ? 2500 : 1500);
-        run = await pricesRun(who, runner, x => Date.parse(x.created_at) > clicked - 60e3);
-      }
-      if (!run) throw new Error("GitHub didn't list the refresh. Try again in a minute.");
-    }
-    store.set("refresh", {runner, id: run.id, at: resume?.at || Date.now()});
-    for (const t = Date.now(); Date.now() - t < 15 * 60e3;) {
-      run = await ghAs(who, `/repos/${runner}/actions/runs/${run.id}`);
-      if (run.status === "completed") break;
-      prStep(run.status === "in_progress" ? "Fetching today's prices on GitHub…" : "Waiting for GitHub to start…");
-      await sleep(6000);
-    }
-    if (run.status !== "completed") throw new Error("it's taking a while. The new prices show up here when it's done.");
-    if (run.conclusion !== "success") toast("The refresh had a problem. See it on the dashboard's Run tab.");
-    prStep("Loading the new prices…");
-    for (let i = 0; i < 4; i++) {
-      if (await checkForUpdate(false, true) || D?.raw.prices !== before) return;
-      await sleep(4000);
-    }
-    toast("Already up to date: TCGplayer puts out new prices once a day, about 4pm Eastern.");
-  } catch (e) {
-    toast(e.status === 401 ? "GitHub didn't accept the sign-in. Sign in again on Collection."
-      : e.status === 403 || e.status === 404 ? "This sign-in can't start runs: its token needs Actions: Read and write on the runner repo."
-      : `Couldn't refresh prices: ${e.message}`);
-  } finally {
-    PR.busy = false; store.set("refresh", null); renderPriceBar();
-  }
+    const fresh = await checkForUpdate(false, true);
+    if (fresh === undefined) toast("Couldn't check for prices. Are you online?");
+    else if (!fresh) toast(`You have the latest prices, from ${priceAt(D.raw.prices)}. New ones come out about 4pm Eastern.`);
+  } finally { PR.busy = false; renderPriceBar(); }
 }
 document.addEventListener("click", e => { if (e.target.closest("[data-refresh]")) refreshPrices(); });
 
 /* ---- the Collection page */
-// one value a day (by the prices' date), kept on this phone, for the chart
-function recordValue(v) {
+// one value a day (by the prices' date), kept on this phone, for the chart;
+// each portfolio has its own
+const historyKey = pf => pf ? `history.${pf}` : "history";
+function recordValue(pf, v) {
   const day_ = (D.raw.prices || new Date().toISOString()).slice(0, 10);
-  const h = store.get("history", {});
+  const h = store.get(historyKey(pf), {});
   if (h[day_] === Math.round(v * 100) / 100) return h;
   h[day_] = Math.round(v * 100) / 100;
   const keys = Object.keys(h).sort();
   for (const k of keys.slice(0, Math.max(0, keys.length - 730))) delete h[k];
-  store.set("history", h);
+  store.set(historyKey(pf), h);
   return h;
 }
 function spark(h) {
@@ -887,20 +791,30 @@ function spark(h) {
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${xy.join(" ")}"/></svg>
     <div class="note"><span class="${d > 0.004 ? "up" : d < -0.004 ? "down" : ""}">${signed(d)}</span> since ${esc(day(pts[0][0]))}</div>`;
 }
+const OFFER = 80;                            // a card show offer, % of market
+const valueOf = pf => COL.data.cards.reduce((t, e) => { const c = D.byKey.get(e.key); return c ? t + worth(c, copiesIn(e, pf)) : t; }, 0);
+const SEL = {on: false, ids: new Set()};     // picking cards to put in a portfolio
 function viewCol() {
-  const items = COL.data.cards.map(e => ({e, c: D.byKey.get(e.key)}));
+  const pf = COL.pf, here = portfolio(pf);
+  const items = COL.data.cards.map(e => ({e, c: D.byKey.get(e.key), copies: copiesIn(e, pf)})).filter(x => x.copies.length);
   const mine = items.filter(x => x.c);
+  const waiting = mine.some(x => !CV.has(x.c.id) && x.copies.some(y => y.cond !== "NM"));
+  loadConds(D.cards.length ? COL.data.cards.map(e => D.byKey.get(e.key)).filter(Boolean) : []);
   let value = 0, copies = 0, paid = 0, paidValue = 0, paidN = 0, best = null;
-  for (const {e, c} of mine) {
-    const v = (c.p || 0) * e.qty;
-    value += v; copies += e.qty;
-    const p = paidFor(e);
-    paid += p.sum; paidValue += (c.p || 0) * p.n; paidN += p.n;
+  for (const {c, copies: xs} of mine) {
+    value += worth(c, xs); copies += xs.length;
+    const p = paidFor(c, xs);
+    paid += p.sum; paidValue += p.worth; paidN += p.n;
     if (!best || (c.p || 0) > (best.p || 0)) best = c;
   }
-  const pct = COL.data.show_pct ?? 80, gain = paidValue - paid;
+  const gain = paidValue - paid;
   setTitle("Collection", `${plural(copies, "card")} · ${money(value)}`);
-  const h = mine.length ? recordValue(value) : {};
+  let h = store.get(historyKey(pf), {});
+  if (!waiting && COL.data.cards.length) {
+    for (const p of COL.data.portfolios) if (p.id !== pf) recordValue(p.id, valueOf(p.id));
+    if (pf) recordValue(null, valueOf(null));
+    h = recordValue(pf, value);
+  }
   // the sets you've started, most complete first
   const bySet = new Map();
   for (const {c} of mine) bySet.set(c.set, (bySet.get(c.set) || 0) + 1);
@@ -908,62 +822,280 @@ function viewCol() {
   const setRow = ({s, n, of}) => `<a class="srow" href="#/set/${esc(s.slug)}">
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
       <div class="sbody"><div class="hline"><b>${esc(s.name)}</b><span>${n} / ${of}</span></div><div class="meter"><i style="width:${(n / of * 100).toFixed(1)}%"></i></div></div></a>`;
-  const hero = !mine.length ? `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or <b>Add to collection</b> when it's open.</div>${syncPanel()}` : `
-    <div class="total"><div class="k">Collection value</div><div class="v">${money(value)}</div>
+  const tabs = `<div class="chips pfs" id="pfs"><button class="chip ${pf ? "" : "on"}" data-pf="">All cards</button>${COL.data.portfolios.map(p =>
+      `<button class="chip ${p.id === pf ? "on" : ""}" data-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-pf-new>+ Portfolio</button></div>`;
+  const tools = here ? `<div class="links pftools"><button class="btn" data-pf-rename>Rename</button><button class="btn" data-pf-delete>Delete portfolio</button></div>` : "";
+  const none = here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
+    : `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or scan one with the camera.</div>${backupPanel()}`;
+  const hero = tabs + (!mine.length ? none : `
+    <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}</div>
       <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div>${spark(h)}</div>
     <div class="stats">
       <div class="stat"><div class="k">You paid</div><div class="v">${paidN ? money(paid) : "—"}</div><div class="s">${paidN ? `for ${plural(paidN, "card")}` : "Add it on a card's page"}</div></div>
       <div class="stat"><div class="k">Gain</div><div class="v ${gain > 0.004 ? "up" : gain < -0.004 ? "down" : ""}">${paidN ? signed(gain) : "—"}</div><div class="s">${paidN ? "on the cards with a price paid" : "Value minus what you paid"}</div></div>
-      <div class="stat"><div class="k">Card show offer</div><div class="v">${money(value * pct / 100)}</div><div class="s">${pct}% of market</div></div>
+      <div class="stat"><div class="k">Card show offer</div><div class="v">${money(value * OFFER / 100)}</div><div class="s">${OFFER}% of market</div></div>
       <div class="stat"><div class="k">Top card</div><div class="v">${money(best.p)}</div><div class="s">${esc(best.name)}</div></div>
     </div>
-    ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} in Card Counter isn't in the catalog, so it isn't counted.</div>` : ""}
-    ${syncPanel()}${priceBar()}
+    ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}
+    ${tools}${priceBar()}${here ? "" : backupPanel()}
     <h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
-    <h2 class="sec">Your cards</h2>`;
-  cardList({hero, base: mine.map(x => x.c), kind: "col", placeholder: "Search your cards", showSet: () => true, filters: false, empty: ""});
+    <div class="sechead"><h2 class="sec">${here ? "Cards" : "Your cards"}</h2><button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button></div>`);
+  cardList({hero, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
   if (!mine.length) for (const id of ["#count", "#grid", ".tools"]) $(id)?.classList.add("hidden");
-  main.onclick = async e => {
-    const t = e.target;
-    if (t.closest("#sync-now")) return syncNow();
-    if (t.closest("#sync-open")) { $("#sync-form").open = true; t.closest(".links").remove(); return $("#sync-token").focus(); }
-    if (t.closest("#sync-off")) {
-      if (!confirm("Stop syncing on this device? Your collection stays here, and on GitHub as it is now.")) return;
-      COL.sync = null; COL.at = 0; COL.error = ""; store.set("sync", null); return rerender();
-    }
-    const dash = t.closest("#sync-dash"), go = t.closest("#sync-go");
-    if (!dash && !go) return;
-    const err = $("#sync-err"), btn = dash || go;
-    const who = dash ? dashboardSignin() : {token: $("#sync-token").value, repo: $("#sync-repo").value};
-    if (!who.token.trim()) { err.textContent = "Paste your token first."; return; }
-    btn.disabled = true; btn.textContent = "Signing in…";
-    try { await connect(who.token, who.repo); toast("Synced with Card Counter"); }
-    catch (x) { btn.disabled = false; btn.textContent = dash ? "Use the dashboard's sign-in" : "Sync"; if (err) err.textContent = x.message; else toast(x.message); }
-  };
+  drawSelBar();
 }
+// the bar over the tabs while picking cards
+function drawSelBar() {
+  $("#selbar")?.remove();
+  if (!SEL.on || CUR.kind !== "col") return;
+  const n = SEL.ids.size, bar = document.createElement("div");
+  bar.id = "selbar"; bar.className = "selbar";
+  bar.innerHTML = `<b>${n ? `Put ${plural(n, "card")} in…` : "Tap the cards to put in a portfolio"}</b>${n ? `<div class="chips">${COL.data.portfolios.filter(p => p.id !== COL.pf).map(p =>
+    `<button class="chip" data-sel-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-sel-pf="+">+ New portfolio</button>${COL.pf ? `<button class="chip" data-sel-out>Take out of ${esc(portfolio(COL.pf).name)}</button>` : ""}</div>` : ""}`;
+  document.body.append(bar);
+}
+function endSelect() { SEL.on = false; SEL.ids.clear(); $("#selbar")?.remove(); }
+function newPortfolio() {
+  const name = (prompt("Name the portfolio, like Binder, For trade or PSA 10s") || "").trim().slice(0, 40);
+  if (!name) return null;
+  const same = COL.data.portfolios.find(p => p.name.toLowerCase() === name.toLowerCase());
+  if (same) { toast(`You already have ${same.name}`); return same.id; }
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  COL.data.portfolios.push({id, name});
+  colPersist();
+  return id;
+}
+function openPortfolio(id) { COL.pf = id || null; store.set("pf", COL.pf); endSelect(); MEM.delete(CUR.path); CUR.path = null; draw(parseHash()); }
+document.addEventListener("click", e => {
+  const hit = s => e.target.closest(s);
+  const tab = hit("[data-pf]");
+  if (tab) return openPortfolio(tab.dataset.pf);
+  if (hit("[data-pf-new]")) { const id = newPortfolio(); if (id) openPortfolio(id); return; }
+  if (hit("[data-pf-rename]")) {
+    const p = portfolio(COL.pf), name = (prompt("New name", p.name) || "").trim().slice(0, 40);
+    if (name) { p.name = name; colPersist(); rerender(); }
+    return;
+  }
+  if (hit("[data-pf-delete]")) {
+    const p = portfolio(COL.pf);
+    if (!confirm(`Delete the portfolio ${p.name}? Its cards stay in your collection.`)) return;
+    COL.data.portfolios = COL.data.portfolios.filter(x => x !== p);
+    for (const x of COL.data.cards) for (const y of x.copies) y.pf = y.pf.filter(id => id !== p.id);
+    try { localStorage.removeItem("cardex." + historyKey(p.id)); } catch {}
+    colPersist();
+    return openPortfolio(null);
+  }
+  if (hit("[data-select]")) { if (SEL.on) endSelect(); else SEL.on = true; return rerender(); }
+  const to = hit("[data-sel-pf]"), out = hit("[data-sel-out]");
+  if (to || out) {
+    const id = out ? COL.pf : to.dataset.selPf === "+" ? newPortfolio() : to.dataset.selPf;
+    if (!id) return;
+    const cards = [...SEL.ids].map(i => D.cards[i]).filter(owned);
+    for (const c of cards) for (const x of copiesHere(c)) x.pf = out ? x.pf.filter(p => p !== id) : [...new Set([...x.pf, id])];
+    colPersist(); endSelect(); rerender();
+    return toast(out ? `Took out ${plural(cards.length, "card")}` : `Put ${plural(cards.length, "card")} in ${portfolio(id).name}`);
+  }
+  if (hit("[data-backup]")) return saveBackup();
+  if (hit("[data-restore]")) return $("#restore").click();
+});
+
+/* ---- a copy of the collection to keep somewhere else */
+const backupPanel = () => `<div class="panel"><div><b>Saved on this phone</b></div>
+    <div class="muted">${store.get("backupAt", null) ? `Last backed up ${esc(day(store.get("backupAt")))}. ` : ""}Your collection is only on this phone. Save a backup file now and then so you can bring it back on a new one.</div>
+    <div class="links">${COL.data.cards.length ? `<button class="btn" data-backup>Save a backup</button>` : ""}<button class="btn" data-restore>Restore one</button></div>
+    <input type="file" id="restore" accept=".json,application/json" class="hidden"></div>`;
+async function saveBackup() {
+  const today = new Date().toISOString().slice(0, 10);
+  const file = new File([JSON.stringify({cardex: 2, saved: today, ...COL.data}, null, 1)], `cardex-backup-${today}.json`, {type: "application/json"});
+  try {
+    if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({files: [file]})) await navigator.share({files: [file]});
+    else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+    }
+    store.set("backupAt", today);
+    if (CUR.kind === "col") rerender();
+  } catch (e) { if (e.name !== "AbortError") toast(`Couldn't save a backup: ${e.message}`); }
+}
+document.addEventListener("change", async e => {
+  if (e.target.id !== "restore" || !e.target.files[0]) return;
+  try {
+    const doc = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(doc.cards)) throw new Error("it isn't a Cardex backup");
+    const next = readCollection(doc);
+    if (COL.data.cards.length && !confirm(`Replace the ${plural(COL.data.cards.length, "card")} here with the ${plural(next.cards.length, "card")} in this backup?`)) return;
+    store.set("col.replaced", COL.data);
+    COL.data = next;
+    colIndex(); colPersist(); applyMyPrices();
+    openPortfolio(null);
+    toast(`Restored ${plural(next.cards.length, "card")}`);
+  } catch (x) { toast(`Couldn't restore that file: ${x.message}`); }
+  finally { e.target.value = ""; }
+});
 
 /* ---- in a card's close-up */
 function ownBox(c) {
   const e = owned(c);
-  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add to collection</button>`;
-  const many = e.qty > 1;
+  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add to collection${COL.pf ? ` · ${esc(portfolio(COL.pf).name)}` : ""}</button>`;
+  const many = e.copies.length > 1;
+  const pfs = (x, i) => `<div class="chips small pfpick">${COL.data.portfolios.map(p => `<button class="chip opt ${x.pf.includes(p.id) ? "on" : ""}" data-copy-pf="${i}" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-copy-pf="${i}" data-id="+">+ Portfolio</button></div>`;
   return `<div class="ownbox">
-      <div class="ownrow"><div class="qty"><button id="own-minus" aria-label="One fewer">−</button><b>${e.qty}</b><button id="own-plus" aria-label="One more">+</button></div>
-        <span class="muted">${many ? "What each one cost" : "What it cost"}</span></div>
-      <div class="copies">${e.copies.map((v, i) => `<div class="copy"><label class="paid"><span>${many ? `Copy ${i + 1}` : "Paid"}</span><span class="field">$<input data-copy="${i}" inputmode="decimal" placeholder="0.00" value="${v != null ? v.toFixed(2) : ""}"></span></label>${
-        many ? `<button class="copyx" data-copy-del="${i}" aria-label="Take out copy ${i + 1}">${ICON.x}</button>` : ""}</div>`).join("")}</div>
+      <div class="ownrow"><div class="qty"><button id="own-minus" aria-label="One fewer">−</button><b>${e.copies.length}</b><button id="own-plus" aria-label="One more">+</button></div>
+        <span class="muted">In your collection</span></div>
+      ${e.copies.map((x, i) => `<div class="copy"><div class="copyrow">
+        <label class="paid"><span>${many ? `Copy ${i + 1}` : "Condition"}</span><select data-copy-cond="${i}">${CONDS.map(([k, n]) => `<option value="${k}" ${x.cond === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <label class="paid"><span>Paid</span><span class="field">$<input data-copy="${i}" inputmode="decimal" placeholder="0.00" value="${x.paid != null ? x.paid.toFixed(2) : ""}"></span></label>
+        ${many ? `<button class="copyx" data-copy-del="${i}" aria-label="Take out copy ${i + 1}">${ICON.x}</button>` : ""}</div>${pfs(x, i)}</div>`).join("")}
       <div class="note" id="own-note">${ownNote(c)}</div></div>`;
 }
 function ownNote(c) {
-  const e = owned(c), p = paidFor(e), gain = (c.p || 0) * p.n - p.sum;
-  return `In your collection · worth ${money((c.p || 0) * e.qty)}${p.n ? ` · paid ${money(p.sum)}${p.n < e.qty ? ` for ${p.n} of ${e.qty}` : ""} · <span class="${gain >= 0 ? "up" : "down"}">${signed(gain)}</span>` : ""}`;
+  const e = owned(c), p = paidFor(c, e.copies), gain = p.worth - p.sum;
+  return `Worth ${money(worth(c, e.copies))}${p.n ? ` · paid ${money(p.sum)}${p.n < e.copies.length ? ` for ${p.n} of ${e.copies.length}` : ""} · <span class="${gain >= 0 ? "up" : "down"}">${signed(gain)}</span>` : ""}`;
 }
+
+/* ================================================================ scan */
+// Point the camera at a card: scan.js compares what's in the frame with every
+// card's picture, a few times a second, all on the phone. The best matches
+// line up below to open or add.
+const CAM = {worker: null, ready: null, stream: null, run: 0, busy: false, look: 0, done: null, score: new Map()};
+function scanner() {
+  if (CAM.ready) return CAM.ready;
+  return CAM.ready = (async () => {
+    const url = DATA + "scan.bin", cache = await openCache(), rev = D.cards.length, saved = cache && await cache.match(url);
+    let buf = null;
+    // 4 MB, so it's only fetched again when there are new cards
+    if (saved && store.get("scanCards", 0) === rev) buf = await saved.arrayBuffer();
+    else try {
+      const r = await fetch(url, {cache: "no-cache"});
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      buf = await r.arrayBuffer();
+      await cache?.put(url, new Response(buf.slice(0))).then(() => store.set("scanCards", rev)).catch(() => {});
+    } catch (e) { if (!saved) throw e; buf = await saved.arrayBuffer(); }
+    CAM.worker = new Worker("scan.js");
+    CAM.worker.onmessage = e => { CAM.done?.(e.data); };
+    CAM.worker.onerror = () => CAM.done?.({error: "the scanner stopped"});
+    const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({load: buf}, [buf]); });
+    if (got.error) throw new Error(got.error);
+  })().catch(e => { CAM.ready = null; CAM.worker?.terminate(); CAM.worker = null; throw e; });
+}
+function lookAt(ctx, w, h, boxes) {
+  const {data} = ctx.getImageData(0, 0, w, h);
+  return new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, rgba: data, w, h, boxes}, [data.buffer]); });
+}
+// where the card might be, given where it should be: a bit off, nearer, farther
+function near(x, y, w, h, scales, shifts) {
+  const out = [];
+  for (const s of scales) for (const a of shifts) for (const b of shifts) out.push([x + w / 2 + a * w - w * s / 2, y + h / 2 + b * h - h * s / 2, w * s, h * s]);
+  return out;
+}
+function stopCamera() {
+  CAM.run++;
+  for (const t of CAM.stream?.getTracks() || []) t.stop();
+  CAM.stream = null;
+}
+const EDGE = .12;                            // how much around the frame is looked at too
+function viewScan() {
+  setTitle("Scan a card", "");
+  main.innerHTML = `<div class="scan"><div class="cam" id="cam"><video id="video" playsinline muted autoplay></video><div class="frame" id="frame"><i></i></div>
+      <div class="cammsg" id="cammsg"><div class="spin"></div><span>Getting the scanner ready…</span></div></div>
+    <div class="found"><div class="hline"><b id="foundmsg">Fit the card in the frame</b><button class="btn" id="usephoto">Use a photo</button></div>
+      <div class="hits" id="hits"></div></div>
+    <input type="file" id="photo" accept="image/*" class="hidden"></div>`;
+  CAM.score.clear();
+  $("#usephoto").onclick = () => $("#photo").click();
+  $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
+  $("#hits").onclick = e => {
+    const b = e.target.closest("[data-hit]");
+    if (!b) return;
+    const c = D.cards[+b.dataset.hit];
+    if (e.target.closest(".own") && !owned(c)) { addCard(c); b.querySelector(".own").outerHTML = `<span class="own on">${ICON.check}</span>`; }
+    else openCard(c);
+  };
+  startCamera();
+}
+function camMsg(html) { const m = $("#cammsg"); if (m) { m.innerHTML = html; m.classList.toggle("hidden", !html); } }
+async function startCamera() {
+  stopCamera();
+  const run = CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
+  camMsg(`<div class="spin"></div><span>Getting the scanner ready…</span>`);
+  try { await scanner(); }
+  catch (e) { return here() && camMsg(`<span>Couldn't load the scanner: ${esc(e.message)}. Check your connection.</span><button class="btn" data-cam>Try again</button>`); }
+  if (!here()) return;
+  if (!navigator.mediaDevices?.getUserMedia) return camMsg(`<span>This browser won't share its camera here. Use a photo instead.</span>`);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: "environment", width: {ideal: 1280}, height: {ideal: 720}}}); }
+  catch (e) {
+    return here() && camMsg(`<span>${e.name === "NotAllowedError" ? "Cardex needs your OK to use the camera. If you said no before, allow it in your phone's settings for this site." : "Couldn't start the camera."} You can use a photo instead.</span><button class="btn" data-cam>Try again</button>`);
+  }
+  if (!here()) return stream.getTracks().forEach(t => t.stop());
+  CAM.stream = stream;
+  const video = $("#video"), cv = document.createElement("canvas"), ctx = cv.getContext("2d", {willReadFrequently: true});
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  camMsg("");
+  const W = 126, H = 176, mx = Math.round(W * EDGE), my = Math.round(H * EDGE);
+  cv.width = W + 2 * mx; cv.height = H + 2 * my;
+  while (here()) {
+    if (video.videoWidth && !sheetCard && !document.hidden) {
+      // the frame's place in the video, which is cropped to fill the box
+      const v = video.getBoundingClientRect(), f = $("#frame").getBoundingClientRect();
+      const k = Math.max(v.width / video.videoWidth, v.height / video.videoHeight);
+      const fx = (f.left - v.left - (v.width - video.videoWidth * k) / 2) / k, fy = (f.top - v.top - (v.height - video.videoHeight * k) / 2) / k, fw = f.width / k, fh = f.height / k;
+      ctx.drawImage(video, fx - fw * EDGE, fy - fh * EDGE, fw * (1 + 2 * EDGE), fh * (1 + 2 * EDGE), 0, 0, cv.width, cv.height);
+      const r = await lookAt(ctx, cv.width, cv.height, near(mx, my, W, H, [.94, 1, 1.06], [-.04, 0, .04]));
+      if (here() && r.hits) sawCards(r.hits);
+    }
+    await new Promise(ok => setTimeout(ok, 180));
+  }
+}
+// each look moves the scores part of the way, so one blurry frame doesn't
+// shuffle the matches
+function sawCards(hits, once) {
+  const now = new Map(hits);
+  if (once) CAM.score.clear();
+  for (const [id, s] of CAM.score) { const v = s * .6 + (now.get(id) || .45) * .4; if (v < .6) CAM.score.delete(id); else CAM.score.set(id, v); }
+  for (const [id, s] of now) if (!CAM.score.has(id)) CAM.score.set(id, once ? s : s * .85);
+  // of cards that look the same, the plain one before its variants and reprints
+  const order = ([id, s]) => { const c = D.byId.get(id); return s - (c.v ? .006 : 0) - (c.of >= 0 ? .006 : 0) - (c.ntl ? .01 : 0); };
+  const best = [...CAM.score].filter(([id]) => D.byId.has(id)).sort((a, b) => order(b) - order(a)).slice(0, 8);
+  const sure = best.length && best[0][1] > (once ? .78 : .8);
+  $("#foundmsg").textContent = sure ? (best[0][1] > .9 ? "Found it" : "Looks like one of these") : once ? "Couldn't find that one. Try a straight-on photo of just the card" : "Fit the card in the frame";
+  $("#frame").classList.toggle("on", !!sure);
+  const ids = sure ? best.map(([id]) => id).join() : "", box = $("#hits");
+  if (box.dataset.ids === ids) return;
+  box.dataset.ids = ids;
+  box.innerHTML = sure ? best.map(([id]) => { const c = D.byId.get(id); return tile(c, c.set.name).replace("data-i=", "data-hit="); }).join("") : "";
+}
+// a photo, where the card could be anywhere near the middle, and any size
+async function scanPhoto(file) {
+  stopCamera();
+  camMsg(`<div class="spin"></div><span>Looking…</span>`);
+  try {
+    await scanner();
+    const img = await createImageBitmap(file, {imageOrientation: "from-image"});
+    const k = 320 / Math.max(img.width, img.height), cv = document.createElement("canvas");
+    cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    const ctx = cv.getContext("2d", {willReadFrequently: true});
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    const h = Math.min(cv.height, cv.width * 88 / 63), w = h * 63 / 88, x = (cv.width - w) / 2, y = (cv.height - h) / 2;
+    const r = await lookAt(ctx, cv.width, cv.height, near(x, y, w, h, [1, .94, .88, .82, .76, .7, .64], [-.06, -.03, 0, .03, .06]));
+    if (CUR.kind !== "scan") return;
+    camMsg(`<img src="${URL.createObjectURL(file)}" alt="Your photo"><button class="btn" data-cam>Back to the camera</button>`);
+    if (r.error) throw new Error(r.error);
+    sawCards(r.hits, true);
+  } catch (e) { if (CUR.kind === "scan") camMsg(`<span>Couldn't look at that photo: ${esc(e.message || "it wouldn't open")}.</span><button class="btn" data-cam>Back to the camera</button>`); }
+}
+document.addEventListener("click", e => { if (e.target.closest("[data-cam]")) { CAM.score.clear(); sawCards([]); startCamera(); } });
+document.addEventListener("visibilitychange", () => {
+  if (CUR.kind !== "scan") return;
+  if (document.hidden) stopCamera(); else if (!CAM.stream && !$("#cammsg img")) startCamera();
+});
 
 /* ================================================================ close-up */
 const sheet = $("#sheet");
-const CONDS = [["NM", "Near Mint"], ["LP", "Lightly Played"], ["MP", "Moderately Played"], ["HP", "Heavily Played"], ["DMG", "Damaged"]];
-let sheetCard = null;
+let sheetCard = null, sheetCond = "NM";
 
 function openCard(c) {
   sheetPushed = true;
@@ -985,7 +1117,7 @@ function syncSheet(id) {
     return;
   }
   if (sheetCard === c) return;
-  sheetCard = c;
+  sheetCard = c; sheetCond = "NM";
   sheet.classList.remove("hidden");
   document.body.classList.add("locked");
   drawSheet(c);
@@ -1013,43 +1145,74 @@ function drawSheet(c) {
         <a class="setl" href="#/set/${esc(s.slug)}">${s.logo ? `<img src="${esc(s.logo)}" alt="">` : ""}<span>${esc(s.name)} · ${esc(day(c.date))}</span></a>
         ${base ? `<div class="note">Reprint of <a href="#/set/${esc(base.set.slug)}?c=${base.id}" style="text-decoration:underline">${esc(base.name)} ${esc(base.num)}</a> from ${esc(base.set.name)}</div>` : ""}
         ${c.ntl ? `<div class="note">Not tournament legal</div>` : ""}
-        <div class="price"><b>${money(c.p)}</b><span class="muted">market${c.p != null ? ", Near Mint" : ""}</span></div>
+        ${s.jp ? `<div class="note">Only printed in Japanese</div>` : ""}
+        <div id="price">${priceBox(c)}</div>
         <div id="ownbox">${ownBox(c)}</div>
         <div id="conds"><div class="note">Loading prices by condition…</div></div>
         ${mons.length ? `<div class="monrow">${mons.map(m => `<a class="mon" href="#/mon/${m.n}"><img src="${sprite(m.n)}" alt="">${esc(m.name)}<span>${m.count}</span></a>`).join("")}</div>` : ""}
+        ${D.pictured.has(c.i) ? `<div class="note">Also in the picture</div><div class="monrow tight">${D.pictured.get(c.i).map(x => [D.mons.get(x.n), x.note]).filter(([m]) => m).map(([m, note]) =>
+          `<a class="mon" href="#/mon/${m.n}/cameos"><img src="${sprite(m.n)}" alt="">${esc(m.name)}${note ? `<span>${esc(note)}</span>` : ""}</a>`).join("")}</div>` : ""}
         <div class="links">
           <a class="btn" href="https://www.tcgplayer.com/product/${c.id}" target="_blank" rel="noopener">TCGplayer ↗</a>
           <a class="btn" href="${esc(ebay)}" target="_blank" rel="noopener">eBay sold ↗</a>
         </div>
       </div>
     </div>`;
-  condFor(c).then(p => { if (sheetCard === c) $("#conds").innerHTML = condTable(p); });
+  condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
 }
-function condTable(p) {
+// the big price, for the condition picked
+function priceBox(c) {
+  const {p, est} = condPrice(c, sheetCond), name = CONDS.find(([k]) => k === sheetCond)[1];
+  if (p == null) return `<div class="price"><b>—</b><span class="muted">no sales or listings on TCGplayer</span></div>${myPriceBox(c)}`;
+  const why = sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
+  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market"}${c.k === 3 ? "" : `, ${name}`}</span></div>
+    <div class="condpick" role="group" aria-label="Condition">${CONDS.map(([k, n]) => `<button class="${k === sheetCond ? "on" : ""}" data-cond="${k}" title="${n}">${k}</button>`).join("")}</div>
+    ${c.k === 5 ? myPriceBox(c) : ""}`;
+}
+const myPriceBox = c => `<label class="paid myprice"><span>Your own price for it</span><span class="field">$<input id="myprice" inputmode="decimal" placeholder="0.00" value="${COL.data.prices[c.key]?.toFixed(2) || ""}"></span></label>`;
+function showConds(c, p) {
+  $("#conds").innerHTML = condTable(c, p);
+  if (document.activeElement?.id !== "myprice") $("#price").innerHTML = priceBox(c);
+  if (owned(c) && !document.activeElement?.matches("#ownbox *")) $("#ownbox").innerHTML = ownBox(c);
+}
+function condTable(c, p) {
   if (p == null) return `<div class="note">Couldn't load prices by condition. Check your connection.</div>`;
-  const v = p.v || {};
-  const kinds = Object.keys(v).sort((a, b) => /reverse/i.test(a) - /reverse/i.test(b) || a.localeCompare(b));
-  if (!kinds.length) return p.at ? `<div class="note">No TCGplayer sales in the last month, so no prices by condition.</div>`
-    : `<div class="note">No prices by condition for this card yet.</div>`;
-  const rows = CONDS.filter(([k]) => kinds.some(x => v[x][k])).map(([k, name]) => `<tr><td>${name}</td>${kinds.map(x => {
-    const q = v[x][k];
-    return q ? `<td><b>${money(q[0])}</b><span class="s">${Number(q[1]).toLocaleString()} sold</span></td>` : `<td class="none">—</td>`;
-  }).join("")}</tr>`).join("");
-  return `<table class="conds"><thead><tr><th>Condition</th>${kinds.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
-    <div class="note">TCGplayer market price by condition and copies sold in the last 30 days, as of ${esc(day(p.at))}</div>`;
+  const v = p.v || {}, main_ = mainPrinting(c, v);
+  const kinds = Object.keys(v).sort((a, b) => (b === main_) - (a === main_) || /reverse/i.test(a) - /reverse/i.test(b) || a.localeCompare(b));
+  if (!kinds.length && c.p == null) return "";
+  // every condition gets a price: TCGplayer's, or one worked out from the
+  // nearest condition that has one
+  const cell = (x, k) => {
+    const q = x && v[x][k], {p: price} = condPrice(!x || x === main_ ? c : {...c, p: null}, k, x ? v[x] : null);
+    return q ? `<td><b>${money(q[0])}</b><span class="s">${Number(q[1]).toLocaleString()} sold</span></td>`
+      : price != null ? `<td class="est"><b>~${money(price)}</b><span class="s">estimate</span></td>` : `<td class="none">—</td>`;
+  };
+  const cols = kinds.length ? kinds : [null], guessed = cols.some(x => CONDS.some(([k]) => !x || !v[x][k]));
+  const rows = CONDS.map(([k, name]) => `<tr><td>${name}</td>${cols.map(x => cell(x, k)).join("")}</tr>`).join("");
+  const when = !kinds.length ? "TCGplayer has no sales of it by condition." : p.last != null
+    ? `No sales in the last 30 days, so these are TCGplayer's prices from ${p.last ? `when it last sold, the week of ${esc(day(p.last))}` : "before this year"}.`
+    : `TCGplayer market price by condition and copies sold in the last 30 days, as of ${esc(day(p.at))}.`;
+  return `<table class="conds"><thead><tr><th>Condition</th>${cols.map(x => `<th>${esc(x || "Price")}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
+    <div class="note">${when}${guessed ? " ~ is an estimate from the conditions that have a price." : ""}</div>`;
 }
 sheet.addEventListener("click", e => {
   const c = sheetCard, have = c && owned(c);
-  if (e.target.closest("#own-add")) return setOwned(c, [null]);
-  if (e.target.closest("#own-plus")) {
-    setOwned(c, [...have.copies, null]);
-    return $(`#ownbox [data-copy="${have.copies.length - 1}"]`)?.focus();      // straight to what it cost
+  const pick = e.target.closest("[data-cond]");
+  if (pick) { sheetCond = pick.dataset.cond; $("#price").innerHTML = priceBox(c); return; }
+  if (e.target.closest("#own-add")) return addCard(c, sheetCond);
+  if (e.target.closest("#own-plus")) return setOwned(c, [...have.copies, newCopy(sheetCond)]);
+  const pf = e.target.closest("[data-copy-pf]");
+  if (pf) {
+    const id = pf.dataset.id === "+" ? newPortfolio() : pf.dataset.id;
+    if (!id) return;
+    return setOwned(c, have.copies.map((x, j) => j !== +pf.dataset.copyPf ? x
+      : {...x, pf: x.pf.includes(id) && pf.dataset.id !== "+" ? x.pf.filter(y => y !== id) : [...new Set([...x.pf, id])]}));
   }
   const x = e.target.closest("[data-copy-del]");
   if (x || e.target.closest("#own-minus")) {
-    const was = have.copies, i = x ? +x.dataset.copyDel : was.length - 1, paid = was[i];
+    const was = have.copies, i = x ? +x.dataset.copyDel : was.length - 1, gone = was[i];
     setOwned(c, was.filter((_, j) => j !== i));
-    if (was.length === 1 || paid != null) toast(was.length === 1 ? `Took out ${c.name}` : `Took out the ${money(paid)} copy`, () => setOwned(c, was));
+    toast(was.length === 1 ? `Took out ${c.name}` : `Took out copy ${i + 1}${gone.paid != null ? ` (${money(gone.paid)})` : ""}`, () => setOwned(c, was));
     return;
   }
   if (e.target.closest("#sx")) return closeCard();
@@ -1059,13 +1222,22 @@ sheet.addEventListener("click", e => {
   if (a) { forward = true; }
 });
 sheet.addEventListener("change", e => {
-  const i = e.target.dataset.copy, have = sheetCard && owned(sheetCard);
-  if (i == null || !have) return;
-  const n = parseFloat(e.target.value.replace(/[^0-9.]/g, "")), v = isFinite(n) ? Math.round(n * 100) / 100 : null;
-  e.target.value = v != null ? v.toFixed(2) : "";
-  setOwned(sheetCard, have.copies.map((old, j) => j === +i ? v : old), true);
+  const c = sheetCard, t = e.target, have = c && owned(c);
+  const typed = () => { const n = parseFloat(t.value.replace(/[^0-9.]/g, "")), v = isFinite(n) ? Math.round(n * 100) / 100 : null; t.value = v != null ? v.toFixed(2) : ""; return v; };
+  if (t.id === "myprice") {
+    const v = typed();
+    if (v > 0) COL.data.prices[c.key] = v; else delete COL.data.prices[c.key];
+    colPersist(); applyMyPrices(); colChanged([c]);
+    $("#price").innerHTML = priceBox(c);
+    return condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
+  }
+  if (!have) return;
+  const at = t.dataset.copy ?? t.dataset.copyCond;
+  if (at == null) return;
+  const now = t.dataset.copy != null ? {paid: typed()} : {cond: t.value};
+  setOwned(c, have.copies.map((x, j) => j === +at ? {...x, ...now} : x), true);
 });
-sheet.addEventListener("keydown", e => { if (e.target.dataset.copy != null && e.key === "Enter") e.target.blur(); });
+sheet.addEventListener("keydown", e => { if (e.target.matches("[data-copy], #myprice") && e.key === "Enter") e.target.blur(); });
 document.addEventListener("keydown", e => {
   if (sheet.classList.contains("hidden") || e.target.matches("input, select")) return;
   if (e.key === "Escape") closeCard();
@@ -1099,4 +1271,3 @@ function toast(text, undo) {
 if ("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("sw.js").catch(() => {});
 boot();
 loadChangelog();
-{ const r = store.get("refresh", null); if (r && Date.now() - r.at < 20 * 60e3) refreshPrices(r); }

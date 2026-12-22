@@ -2,6 +2,22 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.0.0",
+      "date": "2026-12-22",
+      "title": "Scan cards, portfolios, conditions, cameos and Japan-only cards",
+      "notes": [
+        "Scan: point the camera at a card and Cardex finds it. It lists look-alikes too, like reprints with the same art, so pick the one with your card's set and number. You can also use a photo.",
+        "Portfolios: sort your collection into as many as you like on the Collection page. One card can be in several, and still counts once in your total. Tap Select to put in lots at once. Cards you add go in the portfolio you have open.",
+        "Condition: pick NM, LP, MP, HP or DMG on a card to see its price, and set the condition of each copy you own. Your collection's value uses it.",
+        "A Pokémon's page now has its Cameos (cards it's in the picture of) and the cards that came out Only in Japan. The Japan-only sets are at the bottom of Sets too.",
+        "Cards with no sale in the last month still get a price: from the last time they sold, another condition, or the cheapest one listed. Those have a ~ in front. If TCGplayer has nothing at all, you can type in your own.",
+        "A refresh button at the top of every page gets the newest prices. They now reach Cardex within an hour or two of TCGplayer putting them out.",
+        "A Pokémon's cards start with the newest.",
+        "Signing in to sync with Card Counter is gone. Your collection is on this phone only, so save a backup now and then from the Collection page.",
+        "Pages fill the whole screen, so the bar at the bottom stays at the bottom."
+      ]
+    },
+    {
       "version": "1.4.0",
       "date": "2026-12-22",
       "title": "A price for each copy",

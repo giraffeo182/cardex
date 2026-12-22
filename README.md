@@ -6,9 +6,12 @@ Add it to your home screen (Share → Add to Home Screen on iPhone, or Install a
 
 - `index.html`: the page and its styles
 - `app.js`: everything it does
+- `scan.js`: recognizes a card in a camera picture
 - `changelog.json`: Cardex's version history, newest first, shown on its What's new page. Add an entry at the top for every change
 - `sw.js`: keeps the app on the phone so it opens instantly and offline
 
-The card data isn't in this branch. It's on the `data` branch (`dex.json` with every card, plus `cond/<set>.json` with prices by condition), rebuilt by `build_dex.py` in PokeSniper and replaced as a single commit each time, so daily prices never grow the repo. Card pictures are TCGplayer's and Pokémon sprites are PokeAPI's.
+The card data isn't in this branch. It's on the `data` branch (`dex.json` with every card, `cond/<set>.json` with prices by condition, and `scan.bin` with what every card looks like, for the camera), rebuilt by `build_dex.py` in PokeSniper and replaced as a single commit each time, so daily prices never grow the repo. Card pictures are TCGplayer's and Pokémon sprites are PokeAPI's.
 
 To try it on a PC: run `python build_dex.py` in PokeSniper (it writes `data/` here), then serve this folder, for example `python -m http.server 8791`, and open http://localhost:8791.
+
+Which Pokémon have cameos on which cards comes from [RotomAmiti's Cameo Pokémon Card Database](https://docs.google.com/spreadsheets/d/18nIkOgqQrHZTz0TrH_gL1e1nL1RcHiCmPF5finAjToY), and which cards never came out in English from [Bulbapedia](https://bulbapedia.bulbagarden.net/).

@@ -33,8 +33,11 @@
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior-y: none; }
+/* On an iPhone, a page shorter than the screen opened from the home screen gets
+   a view that stops short of the bottom by the height of the status bar, and
+   the tabs with it. Making every page at least the whole screen prevents it. */
+html { -webkit-text-size-adjust: 100%; min-height: calc(100% + var(--top)); background: var(--bg); }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior-y: none; }
 body.locked { overflow: hidden; }
 a { color: inherit; text-decoration: none; }
 button, select, input { font: inherit; color: inherit; }
@@ -54,11 +57,14 @@ img { display: block; }
 .icon svg { width: 22px; height: 22px; }
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; padding: 4px 6px calc(var(--bot) + 4px);
   background: var(--bar); backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); border-top: 1px solid var(--line); }
-.tabs a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 4px; font-size: 11px; color: var(--faint); border-radius: 10px; }
+.tabs a { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 4px; font-size: 11px; color: var(--faint); border-radius: 10px; }
 .tabs a svg { width: 24px; height: 24px; }
 .tabs a.on { color: var(--text); }
 .tabs a.on svg { color: var(--accent); }
-main { padding-bottom: calc(var(--bot) + 76px); min-height: 60vh; }
+/* and if the view still ends early, the bar's color carries on under it */
+.tabs::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--bg); }
+main { padding-bottom: calc(var(--bot) + 76px); }
+@media (display-mode: standalone) { body { min-height: 100vh; } .sheet { bottom: auto; height: 100vh; } }
 
 /* ---- toolbars */
 .tools { position: sticky; top: calc(var(--top) + 52px); z-index: 10; background: var(--bg); padding: 10px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border-bottom: 1px solid transparent; }
@@ -132,7 +138,11 @@ select.sort { flex: none; width: 128px; min-width: 0; text-overflow: ellipsis; h
 .sgrid.bare .stile { flex-direction: row; align-items: center; }
 .sgrid.bare .slogo { display: none; }
 .sgrid.bare .sfoot { margin: 0; flex-direction: column; align-items: flex-end; flex: none; }
-.sgrid.bare .sname { flex: 1; }
+.sgrid.bare .sname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sgrid.bare .sfoot { text-align: right; max-width: 50%; }
+.sgrid.bare.tall .stile { flex-direction: column; align-items: stretch; }
+.sgrid.bare.tall .sfoot { flex-direction: row; max-width: none; margin-top: auto; }
+.stile .sfoot span { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---- pokédex */
 .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 8px; padding: 0 12px; }
@@ -218,7 +228,7 @@ table.conds { width: 100%; border-collapse: collapse; margin-top: 16px; font-siz
 .pricebar .btn { height: 36px; padding: 0 14px; flex: none; }
 .pricebar .warn { color: #e0a33a; }
 .form { display: grid; gap: 8px; margin-top: 8px; }
-.form input, .field input { height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); padding: 0 10px; font-size: 16px; min-width: 0; width: 100%; }
+.form input, .field input { height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); padding: 0 10px; font-size: 16px; min-width: 0; width: 100%; color: var(--text); }
 .note.pad { padding: 0 14px; }
 h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 14px 8px; }
 .slist { padding: 0 12px; }
@@ -240,27 +250,78 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .qty button { width: 44px; height: 42px; font-size: 22px; display: grid; place-items: center; }
 .qty button:active { background: var(--panel2); }
 .qty b { min-width: 30px; text-align: center; font-size: 17px; }
-.copies { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }
-.copy { display: flex; align-items: end; min-width: 0; }
 .copyx { width: 40px; height: 42px; flex: none; display: grid; place-items: center; color: var(--muted); }
 .paid { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
 .field { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 16px; }
 .toast { display: flex; align-items: center; gap: 14px; white-space: nowrap; max-width: calc(100vw - 32px); }
 .toast span { overflow: hidden; text-overflow: ellipsis; }
+.toast:not(:has(button)) { white-space: normal; text-align: center; border-radius: 20px; width: max-content; }
 .toast button { color: var(--accent); font-weight: 700; }
 @media (prefers-color-scheme: light) { .toast button { color: #8a6400; } }
+.btn.busy::before { animation: spin .8s linear infinite; }
+.btn.busy::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); }
+.icon:disabled { opacity: .6; }
+.icon.busy svg { animation: spin .8s linear infinite; }
+
+/* ---- a Pokémon's parts: cards, cameos, only in Japan */
+.seg { display: flex; gap: 4px; margin: 12px 12px 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 13px; }
+.seg button { flex: 1 1 auto; min-width: 0; padding: 7px 6px; border-radius: 9px; font-size: 13px; font-weight: 600; text-align: center; white-space: nowrap; }
+.seg button span { color: var(--faint); font-weight: 400; margin-left: 5px; }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
+.seg button.on span { color: inherit; opacity: .7; }
+.seg button:disabled { opacity: .4; }
+.seg + .note { margin-top: 6px; }
+.monrow.tight { margin-top: 6px; }
+
+/* ---- condition */
+.condpick { display: flex; gap: 6px; margin-top: 10px; }
+.condpick button { flex: 1; height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); font-size: 13px; font-weight: 700; text-align: center; }
+.condpick button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.conds td.est b { color: var(--muted); font-weight: 600; }
+.myprice { margin-top: 10px; max-width: 220px; }
+.copy { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.copyrow { display: flex; gap: 8px; align-items: end; min-width: 0; }
+.copyrow select { width: 100%; min-width: 0; height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); padding: 0 8px; font-size: 16px; color: var(--text); }
+.pfpick { padding: 0; flex-wrap: wrap; }
+
+/* ---- portfolios */
+.pfs { padding: 12px 12px 4px; }
+.pftools { padding: 0 12px; margin-top: 12px; }
+.sechead { display: flex; justify-content: space-between; align-items: end; padding-right: 12px; }
+.sechead .btn { height: 34px; padding: 0 12px; font-size: 13px; }
+.card.picked .art { outline: 3px solid var(--accent); outline-offset: 2px; }
+.selbar { position: fixed; left: 0; right: 0; bottom: calc(var(--bot) + 60px); z-index: 29; padding: 12px 0; display: grid; gap: 8px; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0, 0, 0, .25); font-size: 14px; }
+.selbar b { padding: 0 14px; }
+
+/* ---- scan */
+.scan { display: flex; flex-direction: column; height: calc(100vh - var(--top) - var(--bot) - 52px - 62px); height: calc(100dvh - var(--top) - var(--bot) - 52px - 62px); min-height: 400px; margin-bottom: -14px; }
+.cam { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #000; container-type: size; }
+.cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(78cqw, calc(88cqh * 63 / 88)); aspect-ratio: 63 / 88; border: 3px solid rgba(255, 255, 255, .85); border-radius: 14px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45); }
+.frame.on { border-color: var(--accent); }
+.cammsg { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; color: #fff; background: rgba(10, 11, 14, .9); }
+.cammsg .btn { color: var(--text); }
+.cammsg img { max-width: 80%; max-height: 72%; border-radius: 10px; object-fit: contain; }
+.found { flex: none; padding: 10px 0 8px; background: var(--bg); }
+.found .hline { padding: 0 12px 8px; align-items: center; }
+.found .btn { height: 34px; padding: 0 12px; font-size: 13px; flex: none; }
+.hits { display: flex; gap: 10px; overflow-x: auto; padding: 0 12px; min-height: 176px; scrollbar-width: none; }
+.hits::-webkit-scrollbar { display: none; }
+.hits .card { flex: none; width: 88px; }
 </style>
 </head>
 <body>
 <header class="bar" id="bar">
   <button class="icon hidden" id="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
   <div class="ttl"><b id="title">Cardex</b><span id="subtitle"></span></div>
+  <button class="icon" data-refresh aria-label="Refresh prices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 4v5.5H15"/><path d="M3.5 20v-5.5H9"/><path d="M5.2 9a7.5 7.5 0 0 1 12.6-2.6l2.7 3.1M3.5 14.500l2.700 3.100A7.500 7.500 0 0 0 18.800 15"/></svg></button>
   <a class="icon" id="info" href="#/about" aria-label="Version and what's new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/></svg></a>
 </header>
 <main id="main"><div class="boot"><div class="spin"></div><div id="bootmsg">Loading every card…</div></div></main>
 <nav class="tabs" id="tabs">
   <a href="#/sets" data-tab="sets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>Sets</a>
   <a href="#/dex" data-tab="dex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg>Pokédex</a>
+  <a href="#/scan" data-tab="scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8.5" y="7.5" width="7" height="9" rx="1"/></svg>Scan</a>
   <a href="#/search" data-tab="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search</a>
   <a href="#/col" data-tab="col"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="3" width="12" height="16" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h9"/></svg>Collection</a>
 </nav>
