@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "1.4.0",
+      "date": "2026-12-22",
+      "title": "A price for each copy",
+      "notes": [
+        "Have more than one of a card? Each copy now has its own price. Press + and type what the new one cost.",
+        "The × beside a price takes out just that copy, with Undo.",
+        "The dashboard's Card Counter now shows only your ETB promos. Everything else in your collection stays here."
+      ]
+    },
+    {
       "version": "1.3.0",
       "date": "2026-12-03",
       "title": "Double-tap to add, and What's new",

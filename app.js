@@ -11,7 +11,9 @@
  *
  * The collection is kept on the phone and, once signed in, synced with
  * collection.json in PokeSniper: the same list the dashboard's Card Counter
- * shows, {"show_pct": 80, "cards": [{"key", "qty", "paid"}]}, newest first.
+ * shows its ETB promos from, {"show_pct": 80, "cards": [{"key", "qty",
+ * "paid", "copies"}]}, newest first. copies: what each copy cost, null when
+ * not entered; qty and paid (the average) are worked out from it.
  */
 "use strict";
 
@@ -480,8 +482,8 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     const c = D.cards[+b.dataset.i];
     // the corner +: add it without opening it (a card you have opens, to change)
     if (e.target.closest(".own") && !owned(c)) {
-      setOwned(c, 1);
-      toast(`Added ${c.name}`, () => setOwned(c, 0));
+      setOwned(c, [null]);
+      toast(`Added ${c.name}`, () => setOwned(c, []));
       return;
     }
     // a second tap on the same card soon after: mark it owned instead of
@@ -499,8 +501,8 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
 const TAP = {i: -1, t: 0};
 function markOwned(c) {
   if (owned(c)) return toast(`You already have ${c.name}`);
-  setOwned(c, 1);
-  toast(`Added ${c.name}`, () => setOwned(c, 0));
+  setOwned(c, [null]);
+  toast(`Added ${c.name}`, () => setOwned(c, []));
   $(`#grid [data-i="${c.i}"]`)?.classList.add("pop");
 }
 // where the list starts, to scroll back to after changing a filter
@@ -542,9 +544,25 @@ function stickyShadow() {
 
 /* ================================================================ collection */
 // data: collection.json's shape, kept on the phone. pending: changes made here
-// that GitHub hasn't got yet (key -> {qty, paid}, or null when taken out);
+// that GitHub hasn't got yet (key -> its entry, or null when taken out);
 // each sync lays them over GitHub's copy, so the dashboard's edits and these
 // both survive. sync: {token, repo} once signed in.
+const MAX_COPIES = 999;                      // of one card
+function entry(key, copies) {
+  const known = copies.filter(v => v != null);
+  return {key, qty: copies.length, paid: known.length ? Math.round(known.reduce((t, v) => t + v, 0) / known.length * 100) / 100 : null, copies};
+}
+// a saved entry; one from before copies had their own prices has only qty and paid
+function readEntry(e) {
+  const price = v => v == null || v === "" || !(+v >= 0) ? null : +v;
+  return entry(e.key, Array.isArray(e.copies) && e.copies.length ? e.copies.slice(0, MAX_COPIES).map(price)
+    : Array(Math.min(MAX_COPIES, Math.max(1, Math.floor(+e.qty) || 1))).fill(price(e.paid)));
+}
+// what was paid for a card, on the copies with a price
+function paidFor(e) {
+  const known = e.copies.filter(v => v != null);
+  return {n: known.length, sum: known.reduce((t, v) => t + v, 0)};
+}
 const COL = {
   data: Object.assign({show_pct: 80, cards: []}, store.get("col", {})),
   pending: store.get("colPending", {}),
@@ -552,6 +570,7 @@ const COL = {
   map: new Map(), order: new Map(),
   state: "", at: 0, error: "", timer: 0, saving: false, again: false, note: "",
 };
+COL.data.cards = COL.data.cards.map(readEntry);
 function colIndex() {
   COL.map = new Map(COL.data.cards.map(e => [e.key, e]));
   COL.order = new Map(COL.data.cards.map((e, i) => [e.key, i]));
@@ -560,33 +579,33 @@ colIndex();
 const owned = c => COL.map.get(c.key);
 function colPersist() { store.set("col", COL.data); store.set("colPending", COL.pending); }
 
-// qty 0 takes it out; paid undefined leaves it as it is
-function setOwned(c, qty, paid) {
-  let e = COL.map.get(c.key);
-  if (qty <= 0) {
+// copies: what each copy cost (null: not entered); none takes the card out.
+// typing: a price box did it, so the box it's in isn't redrawn
+function setOwned(c, copies, typing) {
+  const e = COL.map.get(c.key);
+  if (!copies.length) {
     if (!e) return;
     COL.data.cards = COL.data.cards.filter(x => x !== e);
     COL.pending[c.key] = null;
     COL.note = `take out ${c.name}`;
   } else {
+    const now = entry(c.key, copies.slice(0, MAX_COPIES));
     if (!e) {
-      e = {key: c.key, qty, paid: paid ?? null};
-      COL.data.cards.unshift(e);
+      COL.data.cards.unshift(now);
       COL.note = `add ${c.name}`;
     } else {
-      e.qty = qty;
-      if (paid !== undefined) e.paid = paid;
+      Object.assign(e, now);
       COL.note = COL.note || `${c.name}`;
     }
-    COL.pending[c.key] = {qty: e.qty, paid: e.paid};
+    COL.pending[c.key] = now;
   }
-  colIndex(); colPersist(); colChanged([c]);
+  colIndex(); colPersist(); colChanged([c], typing);
   if (COL.sync) { clearTimeout(COL.timer); COL.timer = setTimeout(syncNow, 1500); }
 }
 // redraw what shows the cards that changed: their tiles, the progress line,
 // the open close-up, or the whole Collection page
 let colRedraw = 0;
-function colChanged(cards) {
+function colChanged(cards, typing) {
   if (!D) return;
   const grid = $("#grid");
   for (const c of cards || CUR.shown.slice(0, CUR.drawn)) {
@@ -594,7 +613,12 @@ function colChanged(cards) {
     if (t && CUR.tile) t.outerHTML = CUR.tile(c);
   }
   CUR.progress?.();
-  if (sheetCard) $("#ownbox").innerHTML = ownBox(sheetCard);
+  if (sheetCard) {
+    // nor while a price is being typed: a sync finishing would wipe it
+    const boxes = $("#ownbox").querySelectorAll("[data-copy]"), e = owned(sheetCard);
+    if (e && boxes.length === e.qty && (typing || document.activeElement?.matches("#ownbox [data-copy]"))) $("#own-note").innerHTML = ownNote(sheetCard);
+    else $("#ownbox").innerHTML = ownBox(sheetCard);
+  }
   if (CUR.kind === "col") { clearTimeout(colRedraw); colRedraw = setTimeout(rerender, sheetCard ? 0 : 250); }
 }
 
@@ -622,12 +646,12 @@ const b64 = text => {
 const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), ch => ch.charCodeAt(0)));
 // GitHub's copy with this phone's changes on top
 function withPending(doc) {
-  const cards = (doc.cards || []).map(e => ({key: e.key, qty: e.qty, paid: e.paid ?? null}));
+  const cards = (doc.cards || []).map(readEntry);
   for (const [key, v] of Object.entries(COL.pending)) {
     const at = cards.findIndex(e => e.key === key);
     if (v === null) { if (at >= 0) cards.splice(at, 1); }
-    else if (at >= 0) Object.assign(cards[at], v);
-    else cards.unshift({key, ...v});
+    else if (at >= 0) cards[at] = readEntry({...v, key});
+    else cards.unshift(readEntry({...v, key}));
   }
   return {...doc, show_pct: doc.show_pct ?? 80, cards};
 }
@@ -647,7 +671,7 @@ async function syncNow() {
       } catch (e) { if (e.status !== 404) throw e; }
       const merged = withPending(doc);
       if (Object.keys(sent).length) {
-        const body = {show_pct: merged.show_pct, cards: merged.cards.map(e => ({key: e.key, qty: e.qty, paid: e.paid}))};
+        const body = {show_pct: merged.show_pct, cards: merged.cards};
         try {
           await ghApi("/contents/collection.json", {method: "PUT", body: {
             message: `Cardex: ${note || "Card Counter"}`, content: b64(JSON.stringify(body, null, 2) + "\n"), sha, branch: "main"}});
@@ -870,7 +894,8 @@ function viewCol() {
   for (const {e, c} of mine) {
     const v = (c.p || 0) * e.qty;
     value += v; copies += e.qty;
-    if (e.paid != null) { paid += e.paid * e.qty; paidValue += v; paidN += e.qty; }
+    const p = paidFor(e);
+    paid += p.sum; paidValue += (c.p || 0) * p.n; paidN += p.n;
     if (!best || (c.p || 0) > (best.p || 0)) best = c;
   }
   const pct = COL.data.show_pct ?? 80, gain = paidValue - paid;
@@ -922,11 +947,17 @@ function viewCol() {
 function ownBox(c) {
   const e = owned(c);
   if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add to collection</button>`;
-  const v = (c.p || 0) * e.qty;
+  const many = e.qty > 1;
   return `<div class="ownbox">
       <div class="ownrow"><div class="qty"><button id="own-minus" aria-label="One fewer">−</button><b>${e.qty}</b><button id="own-plus" aria-label="One more">+</button></div>
-        <label class="paid"><span>Paid each</span><span class="field">$<input id="own-paid" inputmode="decimal" placeholder="0.00" value="${e.paid != null ? e.paid.toFixed(2) : ""}"></span></label></div>
-      <div class="note">In your collection · worth ${money(v)}${e.paid != null ? ` · paid ${money(e.paid * e.qty)} · <span class="${v - e.paid * e.qty >= 0 ? "up" : "down"}">${signed(v - e.paid * e.qty)}</span>` : ""}</div></div>`;
+        <span class="muted">${many ? "What each one cost" : "What it cost"}</span></div>
+      <div class="copies">${e.copies.map((v, i) => `<div class="copy"><label class="paid"><span>${many ? `Copy ${i + 1}` : "Paid"}</span><span class="field">$<input data-copy="${i}" inputmode="decimal" placeholder="0.00" value="${v != null ? v.toFixed(2) : ""}"></span></label>${
+        many ? `<button class="copyx" data-copy-del="${i}" aria-label="Take out copy ${i + 1}">${ICON.x}</button>` : ""}</div>`).join("")}</div>
+      <div class="note" id="own-note">${ownNote(c)}</div></div>`;
+}
+function ownNote(c) {
+  const e = owned(c), p = paidFor(e), gain = (c.p || 0) * p.n - p.sum;
+  return `In your collection · worth ${money((c.p || 0) * e.qty)}${p.n ? ` · paid ${money(p.sum)}${p.n < e.qty ? ` for ${p.n} of ${e.qty}` : ""} · <span class="${gain >= 0 ? "up" : "down"}">${signed(gain)}</span>` : ""}`;
 }
 
 /* ================================================================ close-up */
@@ -1009,13 +1040,17 @@ function condTable(p) {
 }
 sheet.addEventListener("click", e => {
   const c = sheetCard, have = c && owned(c);
-  if (e.target.closest("#own-add")) return setOwned(c, 1);
-  if (e.target.closest("#own-plus")) return setOwned(c, have.qty + 1);
-  if (e.target.closest("#own-minus")) {
-    if (have.qty > 1) return setOwned(c, have.qty - 1);
-    const paid = have.paid;
-    setOwned(c, 0);
-    return toast(`Took out ${c.name}`, () => setOwned(c, 1, paid));
+  if (e.target.closest("#own-add")) return setOwned(c, [null]);
+  if (e.target.closest("#own-plus")) {
+    setOwned(c, [...have.copies, null]);
+    return $(`#ownbox [data-copy="${have.copies.length - 1}"]`)?.focus();      // straight to what it cost
+  }
+  const x = e.target.closest("[data-copy-del]");
+  if (x || e.target.closest("#own-minus")) {
+    const was = have.copies, i = x ? +x.dataset.copyDel : was.length - 1, paid = was[i];
+    setOwned(c, was.filter((_, j) => j !== i));
+    if (was.length === 1 || paid != null) toast(was.length === 1 ? `Took out ${c.name}` : `Took out the ${money(paid)} copy`, () => setOwned(c, was));
+    return;
   }
   if (e.target.closest("#sx")) return closeCard();
   if (e.target.closest("#sp")) return stepCard(-1);
@@ -1024,11 +1059,13 @@ sheet.addEventListener("click", e => {
   if (a) { forward = true; }
 });
 sheet.addEventListener("change", e => {
-  if (e.target.id !== "own-paid" || !sheetCard || !owned(sheetCard)) return;
-  const v = parseFloat(e.target.value.replace(/[^0-9.]/g, ""));
-  setOwned(sheetCard, owned(sheetCard).qty, isFinite(v) ? Math.round(v * 100) / 100 : null);
+  const i = e.target.dataset.copy, have = sheetCard && owned(sheetCard);
+  if (i == null || !have) return;
+  const n = parseFloat(e.target.value.replace(/[^0-9.]/g, "")), v = isFinite(n) ? Math.round(n * 100) / 100 : null;
+  e.target.value = v != null ? v.toFixed(2) : "";
+  setOwned(sheetCard, have.copies.map((old, j) => j === +i ? v : old), true);
 });
-sheet.addEventListener("keydown", e => { if (e.target.id === "own-paid" && e.key === "Enter") e.target.blur(); });
+sheet.addEventListener("keydown", e => { if (e.target.dataset.copy != null && e.key === "Enter") e.target.blur(); });
 document.addEventListener("keydown", e => {
   if (sheet.classList.contains("hidden") || e.target.matches("input, select")) return;
   if (e.key === "Escape") closeCard();
