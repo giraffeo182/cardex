@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.6.0",
+      "date": "2026-12-23",
+      "title": "Stamped reverse holos look stamped",
+      "notes": [
+        "The reverse holos with the set's logo stamped on the picture now show it, on the card's page, in scan results and in your collection. That's 934 cards, in the ten sets from EX Team Rocket Returns to EX Power Keepers.",
+        "There's no picture of the stamped ones to be had, so Cardex draws the stamp onto the regular card's picture, where it is on the real card. The foil's shine isn't drawn."
+      ]
+    },
+    {
       "version": "2.5.0",
       "date": "2026-12-23",
       "title": "Last sale, market price and more on every card",

@@ -593,6 +593,21 @@ function markOwned(c) {
   addCard(c);
   $(`#grid [data-i="${c.i}"]`)?.classList.add("pop");
 }
+// The reverse holos of these sets have the set's logo stamped on the picture,
+// but TCGplayer's one picture of a card is the regular one, without it. So the
+// logo's drawn on: where and how big, in % of the card, on a Pokémon (measured
+// on about 180 sellers' photos of each set). Trainers and Energies have theirs
+// a bit further on, as their picture's elsewhere.
+const STAMPED = {"ex-team-rocket-returns": [65.8, 38.3, 25, 6.8], "ex-deoxys": [49.6, 39.8, 41.9, 5.8], "ex-emerald": [44.2, 41.1, 47.2, 4.9],
+  "ex-unseen-forces": [73.8, 41.3, 18.6, 4.9], "ex-delta-species": [63.8, 41, 27.7, 4.6], "ex-legend-maker": [67.1, 39.5, 24.2, 6.2],
+  "ex-holon-phantoms": [70.1, 38.9, 20.6, 7.3], "ex-crystal-guardians": [66.8, 37.5, 25.3, 7.9], "ex-dragon-frontiers": [59.6, 39.9, 32.5, 5.5],
+  "ex-power-keepers": [66.2, 37.4, 24.7, 7.8]};
+function stampOn(c, fin) {
+  const at = STAMPED[c.set.slug];
+  if (!at || !c.fin || (finOf(c, fin) || c.fin[0][0]) !== "R") return "";
+  const [dx, dy] = c.dex.length ? [0, 0] : /Energy( [A-Z]{2})?$/.test(c.name.replace(/ \(.*/, "")) ? [5.2, 23] : [-2, 2.4];
+  return `<img class="stamp" src="stamped/${c.set.slug}.webp" alt="" style="left:${at[0] + dx}%;top:${at[1] + dy}%;width:${at[2]}%;height:${at[3]}%">`;
+}
 // where the list starts, to scroll back to after changing a filter
 const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight : 0; };
 // on the Collection page the price is what your copies are worth, each in its
@@ -603,7 +618,7 @@ function tile(c, sub, fin) {
   const est = c.k > 0 || (col && mine.some(x => condPrice(c, x.cond, undefined, x.fin).est));
   const conds = col ? [...new Set(mine.map(x => x.cond))].filter(k => k !== "NM") : [];
   const fins = col ? [...new Set(mine.map(x => finOf(c, x.fin)))].filter(Boolean).map(k => FIN[k][1]) : [];
-  return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${esc(pic(c))}" alt="" loading="lazy" decoding="async">
+  return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${esc(pic(c))}" alt="" loading="lazy" decoding="async">${stampOn(c, col ? (mine.every(x => x.fin === mine[0].fin) ? mine[0].fin : "") : fin)}
       <span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span></div>
     <div class="nm">${esc(c.name)}</div>
     <div class="meta"><span>${esc([c.num, ...fins, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && c.p != null ? "~" : ""}${money(col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : finOf(c, fin) ? condPrice(c, "NM", undefined, fin).p : c.p)}</span></div>
@@ -1434,7 +1449,8 @@ function drawSheet(c) {
       <button class="icon" id="sn" aria-label="Next card" ${i < n - 1 ? "" : "disabled style='opacity:.3'"}>${ICON.next}</button>` : ""}
     </header>
     <div class="body">
-      <div class="big" id="big"><img src="${esc(pic(c))}" alt=""><img class="hi" src="${esc(pic(c, true))}" alt="${esc(c.name)}" onload="this.classList.add('ready')"></div>
+      <div class="big" id="big"><img src="${esc(pic(c))}" alt=""><img class="hi" src="${esc(pic(c, true))}" alt="${esc(c.name)}" onload="this.classList.add('ready')"><span id="stamp">${stampOn(c, sheetFin)}</span></div>
+      <div class="note mid" id="drawn">${drawnNote(c)}</div>
       <div class="info">
         <h2>${esc(c.name)}</h2>
         <div class="sub">${[c.num, c.r || "No rarity", c.v].filter(Boolean).map(esc).join(" · ")}</div>
@@ -1487,7 +1503,10 @@ function tcgUrl(c) {
 }
 const sheetKind = c => sheetFin ? FIN[sheetFin][0] : mainPrinting(c, CV.get(c.id)) || (c.fin ? FIN[c.fin[0][0]][0] : null);
 // what's changed by picking another version or condition
+const drawnNote = c => stampOn(c, sheetFin) ? "There's no picture of the stamped one, so Cardex drew the stamp on." : "";
 function drawPicked(c) {
+  $("#stamp").innerHTML = stampOn(c, sheetFin);
+  $("#drawn").innerHTML = drawnNote(c);
   $("#price").innerHTML = priceBox(c);
   $("#sales").innerHTML = salesBox(c, COND.done?.get(c.id));
   if ($("#tcg")) $("#tcg").href = tcgUrl(c);
