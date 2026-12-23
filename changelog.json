@@ -2,6 +2,20 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.4.0",
+      "date": "2026-12-23",
+      "title": "Reverse holos, 1st Editions and more stamps",
+      "notes": [
+        "Shiny cards are recognized much more often. In tests with photos of cards it hadn't seen, it went from about 8 in 10 right to 9 in 10.",
+        "Scan now tells a reverse holo from the regular card, from the oldest ones (2002) to the newest, and shows the reverse holo's price.",
+        "It can also tell Poké Ball and Master Ball patterns (Prismatic Evolutions, Black Bolt, White Flare) and the ball and energy patterns in Ascended Heroes.",
+        "1st Edition stamps on the old cards (Jungle to Neo Destiny) are found too, with the 1st Edition price.",
+        "It knows more stamps: League, Play! Pokémon, Prize Pack, Toys R Us, GameStop, Regionals, Professor Program and others.",
+        "A card's page has buttons for its versions, like Regular and Reverse holo, each with its own price. Copies in your collection can be set to a version and count at that price.",
+        "If glare hides the foil it doesn't guess, and if it can't tell a Poké Ball from a Master Ball it shows both, likeliest first. Tilt the card a little, or pick the version on the card's page."
+      ]
+    },
+    {
       "version": "2.3.0",
       "date": "2026-12-23",
       "title": "The camera can tell stamped cards",

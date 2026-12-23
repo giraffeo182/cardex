@@ -88,6 +88,13 @@ function setData(doc) {
     x: doc.ext?.[r[3]] || null,              // one in neither English nor Japanese: its languages, picture, where its price is from
     key: cardKey(r[0], r[1], sets[r[4]].slug, r[11]),
   }));
+  // the ones that come as more than one version, reverse holo or 1st Edition
+  // say: [[letter, price]...], the one the card's own price is for first
+  for (let f = doc.fin?.c || [], k = 0, i = 0; k < f.length;) {
+    const letters = doc.fin.k[f[k + 1]], c = cards[i += f[k]];
+    c.fin = [...letters].map((l, n) => [l, n ? f[k + 1 + n] || null : c.p]);
+    k += 1 + letters.length;
+  }
   const bySet = sets.map(() => []), byDex = new Map(), repsOf = new Map(), byId = new Map(), byKey = new Map();
   for (const c of cards) {
     bySet[c.set.i].push(c);
@@ -132,6 +139,12 @@ function applyMyPrices() {
     if (c.p == null && COL.data.prices[c.key]) { c.p = COL.data.prices[c.key]; c.k = 5; }
   }
 }
+// The versions of a card TCGplayer sells as one (catalog.PRINTINGS): its name
+// for each, and what they're called here
+const FIN = {N: ["Normal", "Regular"], H: ["Holofoil", "Holo"], R: ["Reverse Holofoil", "Reverse holo"], U: ["Unlimited", "Unlimited"],
+  V: ["Unlimited Holofoil", "Unlimited"], 1: ["1st Edition", "1st Edition"], F: ["1st Edition Holofoil", "1st Edition"]};
+// the version if it's not the usual one of this card, else ""
+const finOf = (c, f) => f && c.fin && f !== c.fin[0][0] && c.fin.some(([k]) => k === f) ? f : "";
 // A card's catalog key, the one the collection saves: catalog.py's
 // name-number-set, worked out the same way (slugify, search_name, number_key);
 // dex.json carries the ones made differently (row[11], without the set)
@@ -585,14 +598,15 @@ const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight : 0; }
 // on the Collection page the price is what your copies are worth, each in its
 // condition; ~ marks a price that isn't TCGplayer's market one
 const langOf = c => c.set.ww || "Japanese";
-function tile(c, sub) {
+function tile(c, sub, fin) {
   const mine = copiesHere(c), q = mine.length, col = CUR.kind === "col" && q;
-  const est = c.k > 0 || (col && mine.some(x => condPrice(c, x.cond).est));
+  const est = c.k > 0 || (col && mine.some(x => condPrice(c, x.cond, undefined, x.fin).est));
   const conds = col ? [...new Set(mine.map(x => x.cond))].filter(k => k !== "NM") : [];
+  const fins = col ? [...new Set(mine.map(x => finOf(c, x.fin)))].filter(Boolean).map(k => FIN[k][1]) : [];
   return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${esc(pic(c))}" alt="" loading="lazy" decoding="async">
       <span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span></div>
     <div class="nm">${esc(c.name)}</div>
-    <div class="meta"><span>${esc([c.num, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && c.p != null ? "~" : ""}${money(col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : c.p)}</span></div>
+    <div class="meta"><span>${esc([c.num, ...fins, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && c.p != null ? "~" : ""}${money(col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : finOf(c, fin) ? condPrice(c, "NM", undefined, fin).p : c.p)}</span></div>
     <div class="sub">${esc(c.x && CUR.kind !== "set" ? `${c.x.l.length > 1 ? c.set.ww : c.x.l[0]} · ${sub.replace(/ \([^)]*\)$/, "")}` : sub)}</div></button>`;
 }
 const PAGE = 60;
@@ -624,9 +638,10 @@ function stickyShadow() {
 
 /* ================================================================ collection */
 // Kept on this phone only: {"v": 2, "cards": [{"key", "copies": [{"paid",
-// "cond", "pf"}]}], "portfolios": [{"id", "name"}], "prices": {key: price}},
+// "cond", "fin", "pf"}]}], "portfolios": [{"id", "name"}], "prices": {key: price}},
 // cards newest first. Each copy of a card is its own: what it cost (null when
-// not entered), its condition, and the portfolios it's in. A copy can be in
+// not entered), its condition, its version (a letter of FIN, "" for the card's
+// usual one), and the portfolios it's in. A copy can be in
 // any number of portfolios and still counts once in the whole collection.
 // prices: your own price for a card TCGplayer has none for.
 const MAX_COPIES = 999;                      // of one card
@@ -636,7 +651,7 @@ const isCond = k => CONDS.some(([c]) => c === k);
 // had one price for all of them
 function readCopy(v) {
   const o = v && typeof v === "object" ? v : {paid: v};
-  return {paid: o.paid == null || o.paid === "" || !(+o.paid >= 0) ? null : +o.paid, cond: isCond(o.cond) ? o.cond : "NM",
+  return {paid: o.paid == null || o.paid === "" || !(+o.paid >= 0) ? null : +o.paid, cond: isCond(o.cond) ? o.cond : "NM", fin: FIN[o.fin] ? String(o.fin) : "",
           pf: Array.isArray(o.pf) ? [...new Set(o.pf.map(String))] : []};
 }
 function readEntry(e) {
@@ -678,7 +693,7 @@ function colPersist() {
   catch { toast("Couldn't save: this phone's storage for Cardex is full or turned off."); }
 }
 // a new copy, in the portfolio you have open
-const newCopy = (cond = "NM") => ({paid: null, cond, pf: COL.pf ? [COL.pf] : []});
+const newCopy = (cond = "NM", fin = "") => ({paid: null, cond, fin, pf: COL.pf ? [COL.pf] : []});
 
 // what was paid, on the copies with a price
 function paidFor(c, copies) {
@@ -698,10 +713,11 @@ function setOwned(c, copies, typing) {
   colIndex(); colPersist(); colChanged([c], typing);
   loadConds([c]);
 }
-function addCard(c, cond) {
+function addCard(c, cond, fin) {
   const was = owned(c)?.copies || [];
-  setOwned(c, [...was, newCopy(cond)]);
-  toast(`Added ${c.name}${COL.pf ? ` to ${portfolio(COL.pf).name}` : ""}`, () => setOwned(c, was));
+  fin = finOf(c, fin);
+  setOwned(c, [...was, newCopy(cond, fin)]);
+  toast(`Added ${c.name}${fin ? `, ${FIN[fin][1].replace("Rev", "rev").replace("Reg", "reg").replace("Holo", "holo")}` : ""}${COL.pf ? ` to ${portfolio(COL.pf).name}` : ""}`, () => setOwned(c, was));
   // ask the browser not to clear it when the phone runs low on space
   navigator.storage?.persist?.().catch(() => {});
 }
@@ -732,19 +748,23 @@ const SHARE = {NM: 1, LP: .8, MP: .6, HP: .4, DMG: .25};
 const CV = new Map();                        // card id -> its {printing: {NM: [price, sold]}}, once loaded
 // the printing a card's own price is for: the regular one, not a reverse holo
 function mainPrinting(c, v) {
+  if (c.fin && v?.[FIN[c.fin[0][0]][0]]) return FIN[c.fin[0][0]][0];
   const all = Object.keys(v || {}), reg = all.filter(k => !/reverse|ball|pattern/i.test(k)), off = k => Math.abs((v[k].NM?.[0] ?? 1e9) - (c.p ?? 0));
   return (reg.length ? reg : all).sort((a, b) => off(a) - off(b))[0] || null;
 }
 // {p, est}: the price of a copy in this condition, est when it's worked out
 // from the nearest condition that has one
-function condPrice(c, code, row) {
+function condPrice(c, code, row, fin) {
+  // another version of the card: the same, by its own prices
+  if (finOf(c, fin)) return condPrice({p: c.fin.find(([k]) => k === fin)[1], k: 0}, code, CV.get(c.id)?.[FIN[fin][0]] || null);
   if (row === undefined) { const v = CV.get(c.id), k = mainPrinting(c, v); row = k ? v[k] : null; if (code === "NM" && c.p != null) return {p: c.p, est: c.k > 0}; }
+  if (code === "NM" && c.p != null && !c.id) return {p: c.p, est: false};
   if (row?.[code]) return {p: row[code][0], est: false};
   const at = CONDS.findIndex(([k]) => k === code);
   const known = CONDS.map(([k], i) => ({k, far: Math.abs(i - at), p: row?.[k]?.[0] ?? (k === "NM" ? c.p : null)})).filter(x => x.p != null).sort((a, b) => a.far - b.far)[0];
   return known ? {p: Math.max(.01, Math.round(known.p * SHARE[code] / SHARE[known.k] * 100) / 100), est: true} : {p: null, est: false};
 }
-const worth = (c, copies) => copies.reduce((t, x) => t + (condPrice(c, x.cond).p || 0), 0);
+const worth = (c, copies) => copies.reduce((t, x) => t + (condPrice(c, x.cond, undefined, x.fin).p || 0), 0);
 // the condition prices the collection needs: only for copies that aren't Near
 // Mint, whose price is the card's own
 async function loadConds(cards) {
@@ -969,7 +989,8 @@ function ownBox(c) {
       ${e.copies.map((x, i) => `<div class="copy"><div class="copyrow">
         <label class="paid"><span>${many ? `Copy ${i + 1}` : "Condition"}</span><select data-copy-cond="${i}">${CONDS.map(([k, n]) => `<option value="${k}" ${x.cond === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         <label class="paid"><span>Paid</span><span class="field">$<input data-copy="${i}" inputmode="decimal" placeholder="0.00" value="${x.paid != null ? x.paid.toFixed(2) : ""}"></span></label>
-        ${many ? `<button class="copyx" data-copy-del="${i}" aria-label="Take out copy ${i + 1}">${ICON.x}</button>` : ""}</div>${pfs(x, i)}</div>`).join("")}
+        ${many ? `<button class="copyx" data-copy-del="${i}" aria-label="Take out copy ${i + 1}">${ICON.x}</button>` : ""}</div>
+        ${c.fin ? `<div class="copyrow"><label class="paid"><span>Version</span><select data-copy-fin="${i}">${c.fin.map(([k], n) => `<option value="${n ? k : ""}" ${finOf(c, x.fin) === (n ? k : "") ? "selected" : ""}>${FIN[k][1]}</option>`).join("")}</select></label></div>` : ""}${pfs(x, i)}</div>`).join("")}
       <div class="note" id="own-note">${ownNote(c)}</div></div>`;
 }
 function ownNote(c) {
@@ -982,7 +1003,7 @@ function ownNote(c) {
 // with every card's, a few times a second, all on the phone. The best matches
 // line up below to open or add.
 const CAM = {worker: null, ready: null, stream: null, video: null, run: 0, look: 0, done: null, score: new Map(), idle: 0, still: false, opening: null,
-  told: new Map(), all: "", again: null};           // which look-alike it is, show them all anyway, list a still picture's again
+  fin: null, top: null, told: new Map(), all: "", again: null};           // its foil, the best match, which look-alike it is, show them all anyway, list a still picture's again
 function scanner() {
   if (CAM.ready) return CAM.ready;
   return CAM.ready = (async () => {
@@ -1002,6 +1023,8 @@ function scanner() {
     CAM.worker.onerror = () => CAM.done?.({error: "the scanner stopped"});
     const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({load: buf}, [buf]); });
     if (got.error) throw new Error(got.error);
+    // reading foil isn't needed to scan, so it goes on without if it can't be had
+    try { const r = await fetch("finish.bin"), nets = r.ok && await r.arrayBuffer(); if (nets) CAM.worker.postMessage({nets}, [nets]); } catch {}
   })().catch(e => { CAM.ready = null; CAM.worker?.terminate(); CAM.worker = null; STAMPS.clear(); throw e; });
 }
 // Cards that look the same but for a stamp are told apart by the spot it's at
@@ -1042,7 +1065,7 @@ async function getStamps(n) {
 // how alike]...], told: [[card, one that looks the same, over 0 if it's that]...]}
 const LOOK = [192, 269], SHARP = 3;
 const lookCanvas = document.createElement("canvas"), sharpCanvas = document.createElement("canvas");
-async function lookIn(img, x, y, w, h) {
+async function lookIn(img, x, y, w, h, finish = null) {
   const [w0, h0] = LOOK, W = w0 * SHARP, H = h0 * SHARP;
   const drawn = (cv, w, h) => { cv.width = w; cv.height = h; const c = cv.getContext("2d", {willReadFrequently: true}); c.imageSmoothingQuality = "high"; return c; };
   const ctx = drawn(sharpCanvas, W, H);
@@ -1056,9 +1079,64 @@ async function lookIn(img, x, y, w, h) {
   const {data} = small.getImageData(0, 0, w0, h0);
   // where the card should be, in case its edges can't be made out
   const boxes = [.8, .9, 1].map(s => { const bw = w0 / 1.5 * s, bh = h0 / 1.5 * s; return [(w0 - bw) / 2, (h0 - bh) / 2, bw, bh]; });
-  const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, rgba: data, w: w0, h: h0, boxes, big, bw: W, bh: H}, [data.buffer, big.buffer]); });
+  const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, rgba: data, w: w0, h: h0, boxes, big, bw: W, bh: H, finish}, [data.buffer, big.buffer]); });
   if (got.error) throw new Error(got.error);
   return got;
+}
+
+/* ---- regular, reverse holo, a ball pattern or 1st Edition */
+// scan.js says how much the card's foil is like each of these; the ones this
+// card comes in are all that count. Some are a card of their own (the
+// patterns), some a version of the same one (see FIN).
+const PATTERNS = [[2, /master ball/i], [3, /pok[eé] ball pattern/i], [4, /^(pok[eé]|friend|love|quick|dusk) ball$|^team rocket$/i], [5, /energy symbol/i]];
+const plainOf = c => (c.v && D.bySet[c.set.i].find(x => x.num === c.num && !x.v && plainName(x) === plainName(c))) || c;
+function finishesOf(c) {
+  c = plainOf(c);
+  if (c.v) return null;
+  const has = k => c.fin?.some(([f]) => k.includes(f)) && c.fin.find(([f]) => k.includes(f))[0];
+  const foil = [{n: 0, c, fin: ""}];
+  if (has("R")) foil.push({n: 1, c, fin: "R"});
+  for (const x of D.bySet[c.set.i]) if (x.v && x.num === c.num && plainName(x) === plainName(c)) {
+    const n = PATTERNS.find(([, rx]) => rx.test(x.v))?.[0];
+    if (n && !foil.some(o => o.n === n)) foil.push({n, c: x, fin: ""});
+  }
+  const first = has("1F") && has("UV") ? [has("UV"), has("1F")] : null;
+  return foil.length > 1 || first ? {c, foil: foil.length > 1 ? foil : null, first} : null;
+}
+const asksFor = c => { const f = c && finishesOf(c); return f && {foil: !!f.foil, first: !!f.first, ball: [2, 3].every(n => f.foil?.some(o => o.n === n))}; };
+// what the looks so far come to: {c, fin, not} once it's sure, {some} when it
+// can't settle on one, else null. With
+// sellers' photos of cards it hadn't seen, over .85 it was right 97% of the
+// time for reverse holos, and 94% for Master Ball or Poke Ball
+const FIN_SURE = .85;
+function sawFinish(c, got, asked) {
+  const f = c && finishesOf(c);
+  if (!f) { CAM.fin = null; return null; }
+  if (CAM.fin?.id !== f.c.id || asked) CAM.fin = {id: f.c.id, n: 0, foil: null, first: null, ball: null};
+  const now = CAM.fin;
+  if (got && (got.foil || got.first != null)) {
+    now.n++;
+    const mix = (was, v) => was == null ? v : was * .75 + v * .25;
+    if (got.foil) now.foil = got.foil.map((v, i) => mix(now.foil?.[i], v));
+    if (got.first != null) now.first = mix(now.first, got.first);
+    if (got.ball != null) now.ball = mix(now.ball, got.ball);
+  }
+  if (now.n < (asked ? 1 : 3)) return null;
+  if (f.first && now.first != null) {
+    const p = 1 / (1 + Math.exp(-now.first));
+    return p > FIN_SURE ? {c: f.c, fin: f.first[1]} : p < 1 - FIN_SURE ? {c: f.c, fin: f.first[0]} : null;
+  }
+  if (!f.foil || !now.foil) return null;
+  const e = f.foil.map(o => Math.exp(now.foil[o.n])), sum = e.reduce((a, b) => a + b);
+  // Master Ball or Poke Ball has a reader of its own
+  const m = f.foil.findIndex(o => o.n === 2), p = f.foil.findIndex(o => o.n === 3);
+  if (m >= 0 && p >= 0 && now.ball != null) { const both = e[m] + e[p], share = 1 / (1 + Math.exp(-now.ball)); e[m] = both * share; e[p] = both * (1 - share); }
+  const k = e.indexOf(Math.max(...e));
+  const its = f.foil[k], others = (...o) => f.foil.map(x => x.c.id).filter(id => !o.some(x => x.c.id === id));
+  if (e[k] / sum > FIN_SURE) return {c: its.c, fin: its.fin, not: others(its)};
+  // not sure which: the ones it could be, likeliest first
+  const could = f.foil.map((o, i) => [o.c.id, e[i] / sum]).filter(([, v]) => v > .1).sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  return now.n > 4 || asked ? {some: [...new Set(could)]} : null;
 }
 
 /* ---- the camera */
@@ -1144,7 +1222,7 @@ function viewScan() {
     <input type="file" id="take" accept="image/*" capture="environment" class="hidden"><input type="file" id="photo" accept="image/*" class="hidden"></div>`;
   setZoom(camZoom);
   CAM.score.clear();
-  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.told.clear();
+  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = null; CAM.told.clear();
   $("#takephoto").onclick = () => $("#take").click();
   $("#usephoto").onclick = () => $("#photo").click();
   $("#take").onchange = $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
@@ -1158,8 +1236,8 @@ function viewScan() {
     const b = e.target.closest("[data-hit]");
     if (!b) return;
     const c = D.cards[+b.dataset.hit];
-    if (e.target.closest(".own") && !owned(c)) { addCard(c); b.querySelector(".own").outerHTML = `<span class="own on">${ICON.check}</span>`; }
-    else openCard(c);
+    if (e.target.closest(".own") && !owned(c)) { addCard(c, "NM", CAM.fins?.get(c.id)); b.querySelector(".own").outerHTML = `<span class="own on">${ICON.check}</span>`; }
+    else openCard(c, CAM.fins?.get(c.id));
   };
   startCamera();
 }
@@ -1179,8 +1257,9 @@ async function startCamera() {
   camMsg("");
   while (here()) {
     if (video.videoWidth && !sheetCard && !document.hidden) {
-      const got = await lookIn(video, ...framed(video)).catch(() => null);
-      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told); }
+      const top = CAM.fin?.n > 6 && CAM.look % 3 ? null : CAM.top;        // it's slower, so less once it's known
+      const got = await lookIn(video, ...framed(video), asksFor(top)).catch(() => null);
+      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}); }
     }
     await new Promise(ok => setTimeout(ok, 120));
   }
@@ -1189,10 +1268,10 @@ async function startCamera() {
 // the matches, and what isn't a card doesn't settle on one. In tests with real
 // photos nearly everything over .66 is right. asked: show the best there are
 const SURE = .66, TOLD = 2;
-function sawCards(hits, asked, told = []) {
+function sawCards(hits, asked, told = [], finish = null) {
   const now = new Map(hits);
   if (asked) CAM.score.clear();
-  if (asked || !hits.length) CAM.told.clear();
+  if (asked || !hits.length) { CAM.told.clear(); CAM.top = null; }
   // which of two that look the same: it takes a few looks that agree, or one that's sure
   for (const [a, b, v] of told) {
     const k = `${a}-${b}`, was = CAM.told.get(k), to = Math.max(-5, Math.min(5, v));
@@ -1210,17 +1289,40 @@ function sawCards(hits, asked, told = []) {
   const first = [...seen].sort((a, b) => b[1] - a[1])[0], name = first && plainName(D.byId.get(first[0]));
   if (CAM.all && CAM.all !== name) CAM.all = "";                  // another card now
   if (!CAM.all) for (const id of hidden) seen.delete(id);
-  const best = [...seen].sort((a, b) => order(b) - order(a)).slice(0, 8);
+  const list = () => [...seen].sort((a, b) => order(b) - order(a)).slice(0, 8);
+  let best = list();
+  // then its foil: what it isn't goes with the look-alikes
+  const it = best[0] && D.byId.get(best[0][0]), base = it && plainOf(it);
+  const saw = it && sawFinish(it, finish && plainOf(finish.c) === base ? finish : null, asked), is = saw?.c ? saw : null;
+  CAM.top = best[0]?.[1] > SURE || asked ? it : null;
+  if (is) {
+    const s = best[0][1];
+    seen.set(is.c.id, s + .02);
+    for (const id of is.not || []) if (seen.has(id) || D.byId.get(id).v) {
+      if (!hidden.includes(id)) hidden.push(id);
+      if (!CAM.score.has(id)) CAM.score.set(id, s * .99);
+      if (CAM.all) seen.set(id, Math.max(seen.get(id) || 0, s - .001)); else seen.delete(id);
+    }
+    best = list();
+  } else if (saw?.some.length > 1) {
+    const s = best[0][1];
+    saw.some.forEach((id, n) => seen.set(id, s + .05 - n * .01));
+    best = list();
+  }
+  // (a few come both holo and not, with a reverse holo too: which of those isn't checked)
+  const both = c => ["N", "H"].every(k => c.fin.some(([f]) => f === k));
+  const finHere = c => is && c === is.c && c.fin ? is.fin || (both(c) ? "" : c.fin[0][0]) : "";
+  CAM.fins = new Map(is && is.c.fin ? [[is.c.id, is.fin]] : []);
   const top = best[0]?.[1] || 0, sure = top > SURE, show = sure || (asked && top > .4);
   $("#foundmsg").textContent = sure ? (top > .8 ? "Found it" : "Looks like one of these") : !asked ? "Hold it 10 inches away" : show ? "Not sure. Best guesses:" : "Couldn't find a card in that one";
   $("#frame").classList.toggle("on", sure);
   if (sure) while (best.at(-1)[1] < top - .2) best.pop();   // nothing that's clearly not it
   const more = CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length;
-  const ids = show ? best.map(([id]) => id).join() + "+" + more : "", box = $("#hits");
+  const ids = show ? best.map(([id]) => id + finHere(D.byId.get(id))).join() + "+" + more : "", box = $("#hits");
   if (box.dataset.ids === ids) return;
   box.dataset.ids = ids;
   box.scrollLeft = 0;
-  box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); return tile(c, c.v || c.set.name).replace("data-i=", "data-hit="); }).join("") + (more ? `<button class="alike" data-alike="${esc(name)}">Not it? Show ${more} look-alike${more > 1 ? "s" : ""}</button>` : "") : "";
+  box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); const f = finHere(c); return tile(c, c.v || (f ? FIN[f][1] : c.set.name), f).replace("data-i=", "data-hit="); }).join("") + (more ? `<button class="alike" data-alike="${esc(name)}">Not it? Show ${more} look-alike${more > 1 ? "s" : ""}</button>` : "") : "";
 }
 const again = `<button class="btn" data-cam>Scan another</button>`;
 // the shutter: keep what's in the frame now and give the best guesses for it
@@ -1253,7 +1355,7 @@ async function scanPicture(cv, shown, sizes) {
   CAM.still = true;
   stopCamera();
   const run = CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
-  let told = [], most = 0;
+  let told = [], finish = null, most = 0;
   try {
     camMsg(`<div class="spin"></div><span>Looking…</span>`);
     await scanner();
@@ -1261,17 +1363,19 @@ async function scanPicture(cv, shown, sizes) {
     const all = new Map(), side = Math.min(cv.width, cv.height * LOOK[0] / LOOK[1]);
     for (const s of sizes) {
       const w = side * s, h = w * LOOK[1] / LOOK[0];
-      const look = () => lookIn(cv, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+      const look = ask => lookIn(cv, (cv.width - w) / 2, (cv.height - h) / 2, w, h, ask);
       let got = await look();
       const need = here() && (got.hits[0]?.[1] || 0) > most && stampsFor(got.hits);
-      if (need) { await need; got = await look(); }
+      if (need) await need;
+      const first = got.hits[0]?.[1] > most ? D.byId.get(got.hits[0][0]) : null, ask = asksFor(first);
+      if (need || ask) got = await look(ask);
       for (const [id, v] of got.hits) all.set(id, Math.max(v, all.get(id) || 0));
-      if (got.hits[0]?.[1] > most) { most = got.hits[0][1]; told = got.told; }      // from where it's seen best
+      if (got.hits[0]?.[1] > most) { most = got.hits[0][1]; told = got.told; finish = ask && {c: first, ...got.finish}; }      // from where it's seen best
       if (!here()) return;
     }
     camMsg(again);
     $("#cammsg").prepend(shown);
-    CAM.again = () => sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true, told);
+    CAM.again = () => sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true, told, finish);
     CAM.again();
   } catch (e) { if (here()) camMsg(`<span>Couldn't look at that one: ${esc(e.message)}.</span>${again}`); }
 }
@@ -1283,9 +1387,12 @@ document.addEventListener("visibilitychange", () => {
 
 /* ================================================================ close-up */
 const sheet = $("#sheet");
-let sheetCard = null, sheetCond = "NM";
+let sheetCard = null, sheetCond = "NM", sheetFin = "";
 
-function openCard(c) {
+// fin: the version to show it as, from the camera
+let openFin = "";
+function openCard(c, fin = "") {
+  openFin = fin;
   sheetPushed = true;
   location.hash = `${CUR.path}?c=${c.id}`;
 }
@@ -1305,7 +1412,7 @@ function syncSheet(id) {
     return;
   }
   if (sheetCard === c) return;
-  sheetCard = c; sheetCond = "NM";
+  sheetCard = c; sheetCond = "NM"; sheetFin = finOf(c, openFin); openFin = "";
   sheet.classList.remove("hidden");
   document.body.classList.add("locked");
   drawSheet(c);
@@ -1352,10 +1459,12 @@ function drawSheet(c) {
 }
 // the big price, for the condition picked
 function priceBox(c) {
-  const {p, est} = condPrice(c, sheetCond), name = CONDS.find(([k]) => k === sheetCond)[1];
+  const {p, est} = condPrice(c, sheetCond, undefined, sheetFin), name = CONDS.find(([k]) => k === sheetCond)[1];
+  const picks = c.fin ? `<div class="condpick finpick" role="group" aria-label="Version">${c.fin.map(([k], i) => `<button class="${(sheetFin || c.fin[0][0]) === k ? "on" : ""}" data-fin="${i ? k : ""}">${FIN[k][1]}</button>`).join("")}</div>` : "";
+  if (p == null && sheetFin) return `<div class="price"><b>—</b><span class="muted">no sales of the ${FIN[sheetFin][1]} yet</span></div>${picks}`;
   if (p == null) return `<div class="price"><b>—</b><span class="muted">${c.x ? "no price found for it yet" : "no sales or listings on TCGplayer"}</span></div>${myPriceBox(c)}`;
-  const why = c.k === 4 && sheetCond === "NM" ? `${c.x.shop}, ${day(c.x.at)}` : sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
-  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market"}${c.k === 3 ? "" : `, ${name}`}</span></div>
+  const why = sheetFin ? (est ? "estimated" : "") : c.k === 4 && sheetCond === "NM" ? `${c.x.shop}, ${day(c.x.at)}` : sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
+  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>${picks}
     <div class="condpick" role="group" aria-label="Condition">${CONDS.map(([k, n]) => `<button class="${k === sheetCond ? "on" : ""}" data-cond="${k}" title="${n}">${k}</button>`).join("")}</div>
     ${c.k === 5 ? myPriceBox(c) : ""}`;
 }
@@ -1390,8 +1499,10 @@ sheet.addEventListener("click", e => {
   const c = sheetCard, have = c && owned(c);
   const pick = e.target.closest("[data-cond]");
   if (pick) { sheetCond = pick.dataset.cond; $("#price").innerHTML = priceBox(c); return; }
-  if (e.target.closest("#own-add")) return addCard(c, sheetCond);
-  if (e.target.closest("#own-plus")) return setOwned(c, [...have.copies, newCopy(sheetCond)]);
+  const ver = e.target.closest("[data-fin]");
+  if (ver) { sheetFin = ver.dataset.fin; $("#price").innerHTML = priceBox(c); return; }
+  if (e.target.closest("#own-add")) return addCard(c, sheetCond, sheetFin);
+  if (e.target.closest("#own-plus")) return setOwned(c, [...have.copies, newCopy(sheetCond, sheetFin)]);
   const pf = e.target.closest("[data-copy-pf]");
   if (pf) {
     const id = pf.dataset.id === "+" ? newPortfolio() : pf.dataset.id;
@@ -1423,9 +1534,9 @@ sheet.addEventListener("change", e => {
     return condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
   }
   if (!have) return;
-  const at = t.dataset.copy ?? t.dataset.copyCond;
+  const at = t.dataset.copy ?? t.dataset.copyCond ?? t.dataset.copyFin;
   if (at == null) return;
-  const now = t.dataset.copy != null ? {paid: typed()} : {cond: t.value};
+  const now = t.dataset.copy != null ? {paid: typed()} : t.dataset.copyFin != null ? {fin: t.value} : {cond: t.value};
   setOwned(c, have.copies.map((x, j) => j === +at ? {...x, ...now} : x), true);
 });
 sheet.addEventListener("keydown", e => { if (e.target.matches("[data-copy], #myprice") && e.key === "Enter") e.target.blur(); });

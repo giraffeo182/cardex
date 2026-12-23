@@ -8,15 +8,20 @@
  * In:  {load: scan2.bin's bytes} once, then {look: number, rgba, w, h, boxes},
  *      boxes being places the card might be if its edges can't be made out:
  *      [[x, y, w, h]...].
- *      {marks: some of stamp_index.py's} any time, and big, bw, bh: the same
- *      picture as rgba but sharper, to look for stamps in.
+ *      {marks: some of stamp_index.py's} and {nets: finish.bin's} any time,
+ *      and big, bw, bh: the same picture as rgba but sharper, to look for
+ *      stamps in. finish: {foil, first, ball}, whether to look for those.
  * Out: {ready: how many cards}, then {look, hits: [[card id, how alike]...],
  *      told}: the best 40 first (1 is identical), and which of two that look
  *      the same it's more like: [[one, other, under 0 for the one, over 0 for the other]...].
+ *      finish: {foil: how much it's like each kind, first: over 0 for a 1st
+ *      Edition stamp, ball: over 0 for Master Balls, under 0 for Poke
+ *      Balls}, for what was asked.
  */
 "use strict";
 const GX = 10, GY = 14, CELL = 5, DIMS = GX * GY;
-let ids = null, table = null;
+let nets = null;                                      // finish.bin's: see loadNets()
+let ids = null, table = null, long = DIMS, lens = null;       // long: how many numbers a card is compared by
 
 function load(buf) {
   const view = new DataView(buf);
@@ -24,14 +29,41 @@ function load(buf) {
   const n = view.getUint32(4, true), raw = new Int8Array(buf, 8 + 4 * n, n * DIMS);
   ids = new Uint32Array(buf.slice(8, 8 + 4 * n));
   table = new Float32Array(n * DIMS);
+  long = DIMS;
   for (let i = 0; i < n; i++) {
     let s = 0;
     for (let k = i * DIMS; k < (i + 1) * DIMS; k++) s += raw[k] * raw[k];
     s = s ? 1 / Math.sqrt(s) : 0;
     for (let k = i * DIMS; k < (i + 1) * DIMS; k++) table[k] = raw[k] * s;
   }
+  if (nets?.look) focus();
   return n;
 }
+// finish.bin's "look" turns those 140 numbers into 96 that foil and glare
+// change less, learned from sellers' photos next to the cards' own pictures
+// (finish_train.py). Without it the 140 are compared as they are.
+function focused(v, from, out, to) {
+  const {w, i, o} = lens;
+  let s = 0;
+  for (let b = 0; b < o; b++) {
+    let t = 0;
+    for (let a = 0, k = b * i; a < i; a++, k++) t += v[from + a] * w[k];
+    out[to + b] = t; s += t * t;
+  }
+  s = s ? 1 / Math.sqrt(s) : 0;
+  for (let b = to; b < to + o; b++) out[b] *= s;
+  return out;
+}
+function focus() {
+  if (!table || long !== DIMS) return;
+  const l = nets.look.layers[0], n = ids.length, t = new Float32Array(n * l.o);
+  lens = l;
+  for (let i = 0; i < n; i++) focused(table, i * DIMS, t, i * l.o);
+  table = t; long = l.o;
+}
+// the scores the app goes by are the 140 numbers': a picture without a card in
+// it gets about as much either way
+const likeness = s => long === DIMS ? s : 1 - (1 - s) * nets.look.spread;
 
 /* ---- finding the card */
 // The four corners of whatever looks most like a card in the picture: long
@@ -153,14 +185,14 @@ function feature(pic) {
   }
   n = n ? 1 / Math.sqrt(n) : 0;
   for (let i = 0; i < DIMS; i++) v[i] *= n;
-  return v;
+  return long === DIMS ? v : focused(v, 0, new Float32Array(long), 0);
 }
 // the closest cards to any of these, best first: [[row, how alike, which q]...]
 function compare(qs, keep) {
   const best = new Float32Array(ids.length).fill(-1), by = new Uint8Array(ids.length);
   for (let n = 0; n < qs.length; n++) for (let i = 0, k = 0, q = qs[n]; i < best.length; i++) {
     let s = 0;
-    for (let j = 0; j < DIMS; j += 4, k += 4) s += q[j] * table[k] + q[j + 1] * table[k + 1] + q[j + 2] * table[k + 2] + q[j + 3] * table[k + 3];
+    for (let j = 0; j < long; j += 4, k += 4) s += q[j] * table[k] + q[j + 1] * table[k + 1] + q[j + 2] * table[k + 2] + q[j + 3] * table[k + 3];
     if (s > best[i]) { best[i] = s; by[i] = n; }
   }
   return Array.from(best.keys()).sort((a, b) => best[b] - best[a]).slice(0, keep).map(i => [i, best[i], by[i]]);
@@ -188,7 +220,7 @@ function look(rgba, w, h, boxes) {
         const p = nudged(q, a * step, b * step, x * step, y * step), v = see(p);
         for (const [i, s] of score) {
           let t = 0;
-          for (let j = 0, k = i * DIMS; j < DIMS; j++, k++) t += v[j] * table[k];
+          for (let j = 0, k = i * long; j < long; j++, k++) t += v[j] * table[k];
           if (t > s) score.set(i, t);
           if (t > top) { top = t; to = p; }
         }
@@ -197,7 +229,7 @@ function look(rgba, w, h, boxes) {
     }
     if (top > most) { most = top; at = q; }
   }
-  return [...score].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([i, s]) => [ids[i], s]);
+  return [...score].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([i, s]) => [ids[i], likeness(s)]);
 }
 
 /* ---- which of the ones that look alike */
@@ -306,15 +338,115 @@ function tell(hits, rgba, w, h, scale) {
   return [...marks.values()].filter(m => near.has(m.a) || near.has(m.b)).sort((x, y) => Math.max(near.get(y.a) || 0, near.get(y.b) || 0) - Math.max(near.get(x.a) || 0, near.get(x.b) || 0))
     .slice(0, 24).map(m => [m.a, m.b, judge(rgba, w, h, q, m)]);
 }
+
+/* ---- foil, and the 1st Edition stamp */
+// Three small neural networks (and focused()'s numbers), taught with thousands of sellers' photos
+// (finish_train.py in PokeSniper). finish.bin: "CXF1", how long its description
+// is, that, then the weights, a byte each.
+function loadNets(buf) {
+  const v = new DataView(buf);
+  if (v.getUint32(0) !== 0x43584631) throw new Error("not CXF1");
+  const n = v.getUint32(4, true), about = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n)));
+  const raw = new Int8Array(buf, 8 + n);
+  for (const net of Object.values(about)) for (const l of net.layers) {
+    // each output's own scale
+    const size = l.i * l.k * l.k, w = new Float32Array(l.o * size);
+    for (let o = 0; o < l.o; o++) for (let i = 0; i < size; i++) w[o * size + i] = raw[l.at + o * size + i] * l.scale[o];
+    l.w = w;
+  }
+  nets = about;
+  if (nets.look) focus();
+}
+// x: {c, w, h, v: channel after channel}
+function conv(x, l) {
+  const pad = l.k >> 1, w = Math.floor((x.w + 2 * pad - l.k) / l.s) + 1, h = Math.floor((x.h + 2 * pad - l.k) / l.s) + 1, out = new Float32Array(l.o * w * h);
+  for (let o = 0, wi = 0; o < l.o; o++) {
+    const to = o * w * h;
+    for (let c = 0; c < l.i; c++) for (let ky = 0; ky < l.k; ky++) for (let kx = 0; kx < l.k; kx++, wi++) {
+      const f = l.w[wi];
+      if (!f) continue;
+      const dy = ky - pad, dx = kx - pad, x0 = Math.max(0, Math.ceil(-dx / l.s)), x1 = Math.min(w - 1, Math.floor((x.w - 1 - dx) / l.s));
+      for (let y = Math.max(0, Math.ceil(-dy / l.s)); y < h && y * l.s + dy < x.h; y++) {
+        let p = c * x.w * x.h + (y * l.s + dy) * x.w + x0 * l.s + dx;
+        for (let q = to + y * w + x0, end = to + y * w + x1; q <= end; q++, p += l.s) out[q] += f * x.v[p];
+      }
+    }
+    const b = l.b[o];
+    for (let q = to; q < to + w * h; q++) { const s = out[q] + b; out[q] = l.relu && s < 0 ? 0 : s; }
+  }
+  return {c: l.o, w, h, v: out};
+}
+// the part of a card from (u0, v0) to (u1, v1), straightened: red, green and
+// blue, or only how bright; so many looks across and down at each pixel
+function part(rgba, w, h, q, [u0, v0, u1, v1], W, H, gray, by = 2) {
+  const [a, b, c, d] = q, sx = a[0] - b[0] + c[0] - d[0], sy = a[1] - b[1] + c[1] - d[1];
+  const x1 = b[0] - c[0], x2 = d[0] - c[0], y1 = b[1] - c[1], y2 = d[1] - c[1], z = x1 * y2 - x2 * y1 || 1e-9;
+  const g = (sx * y2 - x2 * sy) / z, k = (x1 * sy - sx * y1) / z;
+  const A = b[0] - a[0] + g * b[0], B = d[0] - a[0] + k * d[0], D = b[1] - a[1] + g * b[1], E = d[1] - a[1] + k * d[1];
+  const n = W * H, out = new Float32Array(gray ? n : 3 * n), t = by * by;
+  for (let j = 0, i = 0; j < H; j++) for (let l = 0; l < W; l++, i++) for (let s = 0; s < t; s++) {
+    const u = u0 + (u1 - u0) * (l + (s % by + .5) / by) / W, r = v0 + (v1 - v0) * (j + ((s / by | 0) + .5) / by) / H, m = g * u + k * r + 1;
+    const px = Math.min(w - 1, Math.max(0, (A * u + B * r + a[0]) / m | 0)), py = Math.min(h - 1, Math.max(0, (D * u + E * r + a[1]) / m | 0)), p = (py * w + px) * 4;
+    if (gray) out[i] += (.299 * rgba[p] + .587 * rgba[p + 1] + .114 * rgba[p + 2]) / t;
+    else { out[i] += rgba[p] / t; out[n + i] += rgba[p + 1] / t; out[2 * n + i] += rgba[p + 2] / t; }
+  }
+  return out;
+}
+// [regular, reverse holo, Master Ball, Poke Ball, another ball, energy]: how
+// much it's like each
+function foilOf(rgba, w, h, q) {
+  const f = nets.foil, v = part(rgba, w, h, q, [f.edge, f.edge, 1 - f.edge, 1 - f.edge], f.w, f.h, false);
+  let m = 0, s = 0;
+  for (const p of v) m += p;
+  m /= v.length;
+  for (const p of v) s += (p - m) ** 2;
+  s = Math.sqrt(s / v.length) + 8;
+  for (let i = 0; i < v.length; i++) v[i] = (v[i] - m) / s;
+  let x = {c: 3, w: f.w, h: f.h, v};
+  for (const l of f.layers) if (l.relu) x = conv(x, l);
+  const n = x.w * x.h, ends = new Float32Array(2 * x.c);           // each one's average and its most
+  for (let c = 0; c < x.c; c++) {
+    let t = 0, top = -1e9;
+    for (let i = c * n; i < (c + 1) * n; i++) { t += x.v[i]; if (x.v[i] > top) top = x.v[i]; }
+    ends[c] = t / n; ends[x.c + c] = top;
+  }
+  return [...conv({c: 2 * x.c, w: 1, h: 1, v: ends}, f.layers.at(-1)).v];
+}
+// what one part of the card shows, by its local contrast. first: over 0, there's
+// a 1st Edition stamp down its left side. ball: over 0, the pattern's Master
+// Balls, under 0 Poke Balls
+function spotOf(f, rgba, w, h, q) {
+  const W = f.w, H = f.h, g = part(rgba, w, h, q, f.box, W, H, true), R = 10, v = new Float32Array(W * H);
+  const mean = src => {
+    // the average of the 21 x 21 around each, edges repeated
+    const row = new Float32Array(W * H), out = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0; for (let d = -R; d <= R; d++) s += src[y * W + Math.min(W - 1, Math.max(0, x + d))]; row[y * W + x] = s; }
+    for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) { let s = 0; for (let d = -R; d <= R; d++) s += row[Math.min(H - 1, Math.max(0, y + d)) * W + x]; out[y * W + x] = s / 441; }
+    return out;
+  };
+  const m = mean(g), s = mean(g.map((p, i) => (p - m[i]) ** 2));
+  for (let i = 0; i < v.length; i++) v[i] = (g[i] - m[i]) / (Math.sqrt(s[i]) + 12);
+  let x = {c: 1, w: W, h: H, v};
+  for (const l of f.layers) x = conv(x, l);
+  const n = x.w * x.h, sum = c => { let t = 0; for (let i = c * n; i < (c + 1) * n; i++) t += Math.exp(Math.min(60, 2 * x.v[i])); return Math.log(t) / 2; };
+  return x.c > 1 ? sum(0) - sum(1) : sum(0);
+}
+// what the card look() found last is like, in the sharper picture
+function finish(rgba, w, h, scale, what) {
+  if (!at || !nets || !what) return null;
+  const q = at.map(([x, y]) => [x * scale, y * scale]);
+  return {foil: what.foil ? foilOf(rgba, w, h, q) : null, first: what.first ? spotOf(nets.first, rgba, w, h, q) : null, ball: what.ball ? spotOf(nets.ball, rgba, w, h, q) : null};
+}
 if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage = e => {
   const m = e.data;
   try {
     if (m.load) postMessage({ready: load(m.load)});
     else if (m.marks) loadMarks(m.marks);
+    else if (m.nets) loadNets(m.nets);
     else {
       const hits = look(m.rgba, m.w, m.h, m.boxes);
-      postMessage({look: m.look, hits, told: tell(hits, m.big, m.bw, m.bh, m.bw / m.w)});
+      postMessage({look: m.look, hits, told: tell(hits, m.big, m.bw, m.bh, m.bw / m.w), finish: finish(m.big, m.bw, m.bh, m.bw / m.w, m.finish)});
     }
   } catch (x) { postMessage({look: m.look, error: x.message}); }
 };
-else if (typeof module !== "undefined") module.exports = {load, look, quads, loadMarks, tell, signs, marks};          // for testing it with Node
+else if (typeof module !== "undefined") module.exports = {load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node
