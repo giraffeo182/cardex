@@ -199,15 +199,13 @@ document.addEventListener("visibilitychange", () => {
 // prices by condition, one small file per set, fetched when a card is opened
 const COND = new Map();
 function forgetConds() {
-  COND.clear(); CV.clear();
+  COND.clear(); CV.clear(); HIST.clear();
   const c = sheetCard;
   if (c) condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
 }
-function condFor(c) {
-  if (c.x) return Promise.resolve({});       // not on TCGplayer
-  const slug = c.set.slug;
-  if (!COND.has(slug)) COND.set(slug, (async () => {
-    const url = DATA + `cond/${slug}.json`, cache = await openCache();
+function setFile(kept, folder, slug) {
+  if (!kept.has(slug)) kept.set(slug, (async () => {
+    const url = DATA + `${folder}/${slug}.json`, cache = await openCache();
     try {
       const r = await fetch(url, {cache: "no-cache"});
       if (r.status === 404) return {};
@@ -217,11 +215,15 @@ function condFor(c) {
     } catch {
       const saved = cache && await cache.match(url);
       if (saved) return saved.json();
-      COND.delete(slug);
+      kept.delete(slug);
       return null;
     }
   })());
-  return COND.get(slug).then(m => { if (m) CV.set(c.id, m[c.id]?.v || {}); return m && (m[c.id] || {}); });
+  return kept.get(slug);
+}
+function condFor(c) {
+  if (c.x) return Promise.resolve({});       // not on TCGplayer
+  return setFile(COND, "cond", c.set.slug).then(m => { if (m) CV.set(c.id, m[c.id]?.v || {}); return m && (m[c.id] || {}); });
 }
 
 /* ================================================================ routing */
@@ -407,9 +409,21 @@ function viewSet(slug) {
   }
   cardList({
     hero: `<div class="hero">${s.logo ? `<div class="logo"><img src="${esc(s.logo)}" alt=""></div>` : ""}
-      <div><h1>${esc(s.name)}</h1><div class="sub">${esc(s.era)} · ${esc(day(s.date))}${s.code ? " · " + esc(s.code) : ""} · ${plural(s.count, "card")}</div></div></div>`,
+      <div><h1>${esc(s.name)}</h1><div class="sub">${esc(s.era)} · ${esc(day(s.date))}${s.code ? " · " + esc(s.code) : ""} · ${plural(s.count, "card")}</div></div></div><div class="graph" id="setgraph"></div>`,
     base: list, isRep: c => reps.has(c), kind: "set", placeholder: `Search ${s.name}`, showSet: c => reps.has(c), progress: true,
   });
+}
+// one of every card in the set: the ones the Variants, Reprints and Not legal
+// buttons let in
+let setLine = null;
+async function drawSetGraph(cards) {
+  const el = $("#setgraph"), key = cards.map(c => c.i).join();
+  if (!el || (el.dataset.key === key)) return;
+  el.dataset.key = key;
+  const mark = setLine = {}, set = cards[0]?.set, past = await pastValue(cards.map(c => ({c})), cards.reduce((a, c) => c.set.date > a ? a : c.set.date, "9999"));
+  if (setLine !== mark || !el.isConnected) return;
+  if (!past) { delete el.dataset.key; el.innerHTML = ""; return; }
+  drawGraph(el, "Set value", past.pts, past.pts.length < 3 ? "" : `One Near Mint copy of ${cards.length === 1 ? "the card" : `each of the ${cards.length.toLocaleString()} cards`}.${flatNote(past, cards.length)}`);
 }
 // a Pokémon's page: its cards, its cameos on other cards, and the ones that
 // were never in English
@@ -480,6 +494,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
                   ["ntl", "Not legal", base.filter(c => c.ntl && okV(c) && okR(c)).length],
                   ["japan", "Not in English", search ? base.filter(c => c.set.jp).length : 0]].filter(o => filters && o[2]);
     let list = tog = base.filter(c => okV(c) && okN(c) && okR(c) && okJ(c));
+    if (kind === "set") drawSetGraph(tog);
     // which language, among the ones that aren't in English
     const spoken = new Map();
     if (langs) for (const c of list) spoken.set(langOf(c), (spoken.get(langOf(c)) || 0) + 1);
@@ -609,7 +624,7 @@ function stampOn(c, fin) {
   return `<img class="stamp" src="stamped/${c.set.slug}.webp" alt="" style="left:${at[0] + dx}%;top:${at[1] + dy}%;width:${at[2]}%;height:${at[3]}%">`;
 }
 // where the list starts, to scroll back to after changing a filter
-const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight : 0; };
+const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight + ($("#setgraph")?.offsetHeight || 0) : 0; };
 // on the Collection page the price is what your copies are worth, each in its
 // condition; ~ marks a price that isn't TCGplayer's market one
 const langOf = c => c.set.ww || "Japanese";
@@ -839,15 +854,93 @@ function recordValue(pf, v) {
   store.set(historyKey(pf), h);
   return h;
 }
-function spark(h) {
-  const pts = Object.entries(h).sort(([a], [b]) => a.localeCompare(b));
-  if (pts.length < 2) return `<div class="note">Your value is recorded each day you open Cardex, so a chart of it shows up here from tomorrow.</div>`;
-  const vs = pts.map(p => p[1]), lo = Math.min(...vs), hi = Math.max(...vs), W = 300, H = 56;
-  const xy = pts.map(([, v], i) => `${(i / (pts.length - 1) * W).toFixed(1)},${(H - 4 - (hi > lo ? (v - lo) / (hi - lo) : .5) * (H - 8)).toFixed(1)}`);
-  const d = vs[vs.length - 1] - vs[0];
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${xy.join(" ")}"/></svg>
-    <div class="note"><span class="${d > 0.004 ? "up" : d < -0.004 ? "down" : ""}">${signed(d)}</span> since ${esc(day(pts[0][0]))}</div>`;
+/* ---- graphs of what cards have been worth (a set, a portfolio, one card) */
+// hist/<set>.json has the market price of each version of its cards since
+// February 2024: weekly lately, further apart before (price_history.py)
+const HIST = new Map();
+const SPANS = [["1M", 31, "past month"], ["3M", 92, "past 3 months"], ["6M", 183, "past 6 months"], ["1Y", 366, "past year"], ["All", 1e6, ""]];
+// [{c, fin, cond}] -> {pts: [[day, value]], flat: how many have no past prices, none: no price at all},
+// ending on what they're worth today. The same cards all the way: one that
+// hadn't a price yet counts at its first one, and the line starts once half
+// the value has a real price
+async function pastValue(items, from = "") {
+  const files = new Map(await Promise.all([...new Set(items.filter(x => !x.c.x).map(x => x.c.set.slug))].map(async g => [g, await setFile(HIST, "hist", g)])));
+  if ([...files.values()].includes(null)) return null;             // couldn't be loaded
+  const days = [...files.values()].find(f => f?.d)?.d || [], sum = days.map(() => 0), real = days.map(() => 0);
+  let now = 0, flat = 0, none = 0;
+  for (const {c, fin, cond = "NM"} of items) {
+    const p = condPrice(c, cond, undefined, fin).p;
+    if (p == null) { none++; continue; }
+    now += p;
+    const nm = condPrice(c, "NM", undefined, fin).p || p, h = files.get(c.set.slug)?.c?.[c.id], last = l => l[l.length - 1];
+    // the version's own line; a card with one version has one
+    let line = h && (h[finOf(c, fin) || c.fin?.[0][0]] || (!finOf(c, fin) && Object.values(h).sort((a, b) => Math.abs(last(a) - nm) - Math.abs(last(b) - nm))[0]));
+    // (priced from a listing, as nobody's bought one lately: its old sales
+    // would make today look like a jump)
+    if (line && c.k > 0 && Math.max(last(line) / nm, nm / last(line)) > 1.5) line = null;
+    if (!line) { flat++; for (let i = 0; i < days.length; i++) sum[i] += p; continue; }
+    const first = line.find(v => v > 0);
+    for (let i = 0; i < days.length; i++) { sum[i] += (line[i] || first) * p / nm; if (line[i]) real[i] += p; }
+  }
+  const pts = days.map((d, i) => [d, sum[i], real[i]]).filter(([d, , r]) => r >= now / 2 && d >= from).map(([d, v]) => [d, v]);
+  const today = (D.raw.prices || "").slice(0, 10);
+  while (pts.length && pts[pts.length - 1][0] >= today) pts.pop();
+  if (pts.length) pts.push([today, now]);
+  return {pts, flat, none};
 }
+// draws it into el, with buttons for how far back; draw() again on a resize isn't needed
+const GRAPH = new WeakMap();
+function drawGraph(el, title, pts, note = "") {
+  if (!el) return;
+  if (pts.length < 3) { el.innerHTML = ""; return; }
+  const age = d => (Date.parse(pts[pts.length - 1][0]) - Date.parse(d)) / 864e5, all = age(pts[0][0]);
+  const spans = SPANS.filter(([k, n]) => k === "All" || n < all), want = store.get("span", "1Y"), [key, len, words] = spans.find(([k]) => k === want) || spans[spans.length - 1];
+  const p = pts.filter(([d]) => age(d) <= len), vs = p.map(x => x[1]), lo = Math.min(...vs), hi = Math.max(...vs), room = (hi - lo) * .06 || 1;
+  const X = d => 100 - age(d) / (age(p[0][0]) || 1) * 100, Y = v => (1 - (v - lo + room) / (hi - lo + 2 * room)) * 100;
+  const path = p.map(([d, v]) => `${X(d).toFixed(2)},${Y(v).toFixed(2)}`).join(" L"), usd = v => v >= 100 ? "$" + Math.round(v).toLocaleString("en-US") : money(v);
+  const was = vs[0], now = vs[vs.length - 1], pct = Math.round((now / was - 1) * 100), way = now - was > .004 ? "up" : was - now > .004 ? "down" : "";
+  el.innerHTML = `<div class="ghead"><div class="k">${esc(title)}</div><div class="gv"></div></div>
+    <div class="gplot" role="img" aria-label="${esc(title)}: ${usd(was)} on ${esc(day(p[0][0]))}, ${usd(now)} now">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0,100 L${path} L100,100 Z"/><path class="line" d="M${path}"/></svg>
+      <span class="gy" style="top:${Y(hi)}%">${usd(hi)}</span>${hi > lo ? `<span class="gy low" style="top:${Y(lo)}%">${usd(lo)}</span>` : ""}<i class="gx hidden"></i><b class="gdot hidden"></b></div>
+    <div class="gdays"><span>${esc(day(p[0][0]))}</span><span>Now</span></div>
+    ${spans.length > 1 ? `<div class="gspans" role="group" aria-label="How far back">${spans.map(([k]) => `<button class="${k === key ? "on" : ""}" data-span="${k}">${k}</button>`).join("")}</div>` : ""}
+    ${note ? `<div class="note">${note}</div>` : ""}`;
+  const head = `<b>${money(now)}</b> <span class="${way}">${signed(now - was)}${was >= .01 ? ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toLocaleString()}%)` : ""}</span> <span>${words || "since " + esc(day(p[0][0]))}</span>`;
+  el.querySelector(".gv").innerHTML = head;
+  GRAPH.set(el, {title, pts, note, p, X, Y, head});
+}
+const graphAt = t => { const el = t.closest?.(".graph"); return el && GRAPH.has(el) ? [el, GRAPH.get(el)] : []; };
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-span]"), [el, g] = b ? graphAt(b) : [];
+  if (!g) return;
+  store.set("span", b.dataset.span);
+  drawGraph(el, g.title, g.pts, g.note);
+});
+// a finger (or the mouse) along it: what it was worth then
+function graphRead(e) {
+  const plot = e.target.closest?.(".gplot"), [el, g] = plot ? graphAt(plot) : [];
+  if (!g) return;
+  const box = plot.getBoundingClientRect(), x = (e.clientX - box.left) / box.width * 100;
+  const [d, v] = g.p.reduce((a, b) => Math.abs(g.X(b[0]) - x) < Math.abs(g.X(a[0]) - x) ? b : a);
+  const line = plot.querySelector(".gx"), dot = plot.querySelector(".gdot");
+  line.style.left = dot.style.left = g.X(d) + "%"; dot.style.top = g.Y(v) + "%";
+  line.classList.remove("hidden"); dot.classList.remove("hidden");
+  el.querySelector(".gv").innerHTML = `<b>${money(v)}</b> <span>${esc(day(d))}</span>`;
+}
+function graphLeave(e) {
+  const plot = e.target.closest?.(".gplot"), [el, g] = plot ? graphAt(plot) : [];
+  if (!g || plot.contains(e.relatedTarget)) return;
+  for (const x of plot.querySelectorAll(".gx, .gdot")) x.classList.add("hidden");
+  el.querySelector(".gv").innerHTML = g.head;
+}
+document.addEventListener("pointerdown", graphRead);
+document.addEventListener("pointermove", graphRead);
+document.addEventListener("pointerout", graphLeave);
+document.addEventListener("pointercancel", graphLeave);
+const flatNote = ({flat: n, none}, of) => (n && n < of ? ` ${plural(n, "card")} with no past prices ${n === 1 ? "is" : "are"} counted at today's.` : "")
+  + (none ? ` ${plural(none, "card")} with no price ${none === 1 ? "isn't" : "aren't"} counted.` : "");
+
 const OFFER = 80;                            // a card show offer, % of market
 const valueOf = pf => COL.data.cards.reduce((t, e) => { const c = D.byKey.get(e.key); return c ? t + worth(c, copiesIn(e, pf)) : t; }, 0);
 const SEL = {on: false, ids: new Set()};     // picking cards to put in a portfolio
@@ -886,7 +979,8 @@ function viewCol() {
     : `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or scan one with the camera.</div>${backupPanel()}`;
   const hero = tabs + (!mine.length ? none : `
     <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}</div>
-      <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div>${spark(h)}</div>
+      <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div></div>
+    <div class="graph" id="colgraph"></div>
     <div class="stats">
       <div class="stat"><div class="k">You paid</div><div class="v">${paidN ? money(paid) : "—"}</div><div class="s">${paidN ? `for ${plural(paidN, "card")}` : "Add it on a card's page"}</div></div>
       <div class="stat"><div class="k">Gain</div><div class="v ${gain > 0.004 ? "up" : gain < -0.004 ? "down" : ""}">${paidN ? signed(gain) : "—"}</div><div class="s">${paidN ? "on the cards with a price paid" : "Value minus what you paid"}</div></div>
@@ -899,8 +993,26 @@ function viewCol() {
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     <div class="sechead"><h2 class="sec">${here ? "Cards" : "Your cards"}</h2><button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button></div>`);
   cardList({hero, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
+  if (mine.length) drawColGraph(mine, h);
   if (!mine.length) for (const id of ["#count", "#grid", ".tools"]) $(id)?.classList.add("hidden");
   drawSelBar();
+}
+// what the cards here have been worth; or, once there's a few days of it, what
+// the whole collection was each day, with what was in it then
+let colLine = "cards";
+async function drawColGraph(mine, h) {
+  const el = $("#colgraph"), days = Object.entries(h).sort(([a], [b]) => a.localeCompare(b));
+  const items = mine.flatMap(({c, copies}) => copies.map(x => ({c, fin: x.fin, cond: x.cond})));
+  const past = await pastValue(items);
+  if (!el?.isConnected) return;
+  const pick = days.length > 2 ? `<div class="seg gpick">${[["cards", "These cards"], ["days", "Day by day"]].map(([k, t]) => `<button class="${colLine === k ? "on" : ""}" data-gline="${k}">${t}</button>`).join("")}</div>` : "";
+  const box = document.createElement("div");
+  box.className = "graph";
+  if (pick && colLine === "days") drawGraph(box, "Value day by day", days, "What it was worth each day you opened Cardex, with the cards you had then.");
+  else if (past) drawGraph(box, "Value over time", past.pts, `What the ${plural(items.length, "card")} here now ${items.length === 1 ? "was" : "were"} worth.${flatNote(past, items.length)}`);
+  else box.innerHTML = `<div class="note">Couldn't load past prices. Check your connection.</div>`;
+  el.className = ""; el.innerHTML = pick; el.append(box);
+  for (const b of el.querySelectorAll("[data-gline]")) b.onclick = () => { colLine = b.dataset.gline; drawColGraph(mine, h); };
 }
 // the bar over the tabs while picking cards
 function drawSelBar() {
@@ -1460,6 +1572,7 @@ function drawSheet(c) {
         ${c.x ? `<div class="note">Only printed in ${esc(new Intl.ListFormat("en").format(c.x.l))}</div>` : s.jp ? `<div class="note">Never printed in English</div>` : ""}
         <div id="price">${priceBox(c)}</div>
         <div id="ownbox">${ownBox(c)}</div>
+        <div class="graph" id="cardgraph"></div>
         <div id="sales"></div>
         <div id="conds"><div class="note">Loading sales and prices by condition…</div></div>
         ${mons.length ? `<div class="monrow">${mons.map(m => `<a class="mon" href="#/mon/${m.n}"><img src="${sprite(m.n)}" alt="">${esc(m.name)}<span>${m.count}</span></a>`).join("")}</div>` : ""}
@@ -1472,6 +1585,7 @@ function drawSheet(c) {
         </div>
       </div>
     </div>`;
+  drawCardGraph(c);
   condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
 }
 // the big price, for the condition picked
@@ -1509,7 +1623,13 @@ function drawPicked(c) {
   $("#drawn").innerHTML = drawnNote(c);
   $("#price").innerHTML = priceBox(c);
   $("#sales").innerHTML = salesBox(c, COND.done?.get(c.id));
+  drawCardGraph(c);
   if ($("#tcg")) $("#tcg").href = tcgUrl(c);
+}
+async function drawCardGraph(c) {
+  const el = $("#cardgraph"), fin = sheetFin, past = await pastValue([{c, fin}]);
+  if (sheetCard !== c || sheetFin !== fin || el !== $("#cardgraph")) return;
+  drawGraph(el, "Market price, Near Mint", past && !past.flat ? past.pts : []);
 }
 const kindName = k => Object.values(FIN).find(([n]) => n === k)?.[1] || k;
 const weekOf = (p, ago) => new Date(Date.parse(p.w + "T12:00:00") - ago * 7 * 864e5).toISOString().slice(0, 10);
@@ -1540,20 +1660,7 @@ function salesBox(c, p) {
   if (price != null && year < 6) notes.push(year ? `Only ${year} ${name} ${year === 1 ? "copy" : "copies"} sold in the past year, so the market price is a rough guess.`
     : `No ${name} copies sold in the past year, so the market price is from older sales.`);
   if (l && price != null && l[0] > price * 1.25) notes.push(`The cheapest ${name} one for sale is asking ${Math.round((l[0] / price - 1) * 100)}% over market price.`);
-  return `<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${yearChart(p, kind)}${latest(c, p)}`;
-}
-// its market price over the past year
-function yearChart(p, kind) {
-  const [code, all] = p.h?.[kind] || [], from = all?.findIndex(v => v > 0) ?? -1;
-  if (from < 0 || all.length - from < 3) return "";
-  // (kept to the dollar from $100 up, but today's is known to the cent)
-  const vs = [...all.slice(from, -1), p.v?.[kind]?.[code]?.[0] ?? all.at(-1)], usd = v => v >= 100 && v === Math.round(v) ? "$" + v.toLocaleString("en-US") : money(v);
-  const lo = Math.min(...vs), hi = Math.max(...vs), W = 300, H = 70, now = vs.at(-1), was = vs[0], pct = Math.round((now / was - 1) * 100);
-  const xy = vs.map((v, i) => `${(i / (vs.length - 1) * W).toFixed(1)},${(H - 4 - (hi > lo ? (v - lo) / (hi - lo) : .5) * (H - 8)).toFixed(1)}`);
-  return `<div class="yr"><div class="hline"><b>Market price, past year</b><span>${CONDS.find(([k]) => k === code)[1]}</span></div>
-    <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="From ${usd(was)} to ${usd(now)}"><polyline points="${xy.join(" ")}"/></svg>
-    <div class="hline"><span>${esc(day(weekOf(p, (vs.length - 1) * 2)))}: ${usd(was)}</span><span class="${pct > 0 ? "up" : pct < 0 ? "down" : ""}">${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct)}%</span><span>Now: ${usd(now)}</span></div>
-    ${hi > lo ? `<div class="note">Low ${usd(lo)}, high ${usd(hi)}</div>` : ""}</div>`;
+  return `<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${latest(c, p)}`;
 }
 function latest(c, p) {
   if (!p.s.length) return "";

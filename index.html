@@ -18,7 +18,7 @@
 :root {
   --bg: #0e0f13; --panel: #171920; --panel2: #20232c; --line: #2b2f3a;
   --text: #eef0f4; --muted: #9aa1b2; --faint: #6b7283;
-  --accent: #ffcb3d; --accent-ink: #1d1600; --price: #6bd897; --danger: #ff7a7a;
+  --graph: #ffcb3d; --accent: #ffcb3d; --accent-ink: #1d1600; --price: #6bd897; --danger: #ff7a7a;
   --bar: rgba(14, 15, 19, .86);
   --top: env(safe-area-inset-top, 0px); --bot: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
@@ -27,7 +27,7 @@
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --panel2: #eceef2; --line: #dde0e7;
     --text: #14161b; --muted: #5b6273; --faint: #8a90a0;
-    --accent: #f2b600; --accent-ink: #1d1600; --price: #13804a; --danger: #c62828;
+    --graph: #a87b00; --accent: #f2b600; --accent-ink: #1d1600; --price: #13804a; --danger: #c62828;
     --bar: rgba(245, 246, 248, .88);
     color-scheme: light;
   }
@@ -215,8 +215,24 @@ table.conds { width: 100%; border-collapse: collapse; margin-top: 16px; font-siz
 .total .k, .stat .k { font-size: 12.5px; color: var(--muted); }
 .total .v { font-size: 36px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
 .total .sub { font-size: 13px; color: var(--muted); }
-.spark { width: 100%; height: 56px; margin-top: 12px; display: block; }
-.spark polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.graph { padding: 10px 14px 2px; font-size: 13px; color: var(--muted); }
+.graph:empty { display: none; }
+.sheet .graph, #cardgraph { padding: 16px 0 0; }
+.ghead .k { font-size: 12.5px; }
+.gv { min-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gv b { font-size: 17px; color: var(--text); }
+.gplot { position: relative; height: 130px; margin-top: 6px; touch-action: pan-y; cursor: crosshair; border-bottom: 1px solid var(--line); }
+.gplot svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.gplot .line { fill: none; stroke: var(--graph); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.gplot .area { fill: var(--graph); opacity: .1; }
+.gy { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line); font-size: 11px; line-height: 15px; color: var(--muted); pointer-events: none; }
+.gy.low { border-top: 0; border-bottom: 1px dashed var(--line); transform: translateY(-100%); }
+.gx { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); pointer-events: none; }
+.gdot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--graph); box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
+.gdays { display: flex; justify-content: space-between; font-size: 11.5px; margin-top: 4px; color: var(--faint); }
+.gspans { display: flex; gap: 6px; margin-top: 8px; }
+.gspans button { flex: 1; height: 32px; border-radius: 9px; font-size: 12.5px; font-weight: 600; text-align: center; color: var(--muted); }
+.gspans button.on { background: var(--panel2); color: var(--text); }
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 4px 12px; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 11px 12px; min-width: 0; }
 .stat .v { font-size: 19px; font-weight: 700; margin-top: 2px; }
@@ -284,9 +300,6 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .stats.inpage { padding: 0; margin-top: 16px; }
 .stat .v small { font-size: 12px; font-weight: 500; color: var(--muted); }
 .stats.inpage .s { white-space: normal; }
-.yr { margin-top: 16px; font-size: 13px; color: var(--muted); }
-.yr .hline b { color: var(--text); }
-.yr .spark { height: 70px; margin: 8px 0 6px; }
 .conds.sold td:nth-child(2), .conds.sold th:nth-child(2) { text-align: left; }
 .conds td.est b { color: var(--muted); font-weight: 600; }
 .myprice { margin-top: 10px; max-width: 220px; }

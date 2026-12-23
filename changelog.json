@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.7.0",
+      "date": "2026-12-23",
+      "title": "Value over time",
+      "notes": [
+        "Every set, your collection and each portfolio now have a graph of their value over time, with real past prices back to February 2024.",
+        "Slide a finger along a graph to see the value on a day. The buttons under it go from the past month to all of it.",
+        "A portfolio's graph shows what the cards in it now would have been worth, so adding a card changes the whole line. After a few days of opening Cardex there's also Day by day: what your total was each day, with the cards you had then.",
+        "A set's graph counts one Near Mint copy of each card, and follows the Variants, Reprints and Not legal buttons.",
+        "Each card's own graph now goes back to February 2024 too, for each of its versions."
+      ]
+    },
+    {
       "version": "2.6.0",
       "date": "2026-12-23",
       "title": "Stamped reverse holos look stamped",
