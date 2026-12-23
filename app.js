@@ -628,16 +628,18 @@ const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight + ($("
 // on the Collection page the price is what your copies are worth, each in its
 // condition; ~ marks a price that isn't TCGplayer's market one
 const langOf = c => c.set.ww || "Japanese";
-function tile(c, sub, fin, gr) {
+// cond: the condition picked on the Scan page, what + adds it as
+function tile(c, sub, fin, gr, cond = "NM") {
   const mine = copiesHere(c), q = mine.length, col = CUR.kind === "col" && q;
-  const est = c.k > 0 || (col && mine.some(x => copyPrice(c, x).est));
+  const as = cond !== "NM" && !gr ? condPrice(c, cond, undefined, fin) : null;
+  const est = as ? as.est : c.k > 0 || (col && mine.some(x => copyPrice(c, x).est));
   const conds = col ? [...new Set(mine.map(x => x.gr ? gradeName(x.gr) : x.cond))].filter(k => k !== "NM") : [];
   const fins = col ? [...new Set(mine.map(x => finOf(c, x.fin)))].filter(Boolean).map(k => FIN[k][1]) : [];
   return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${esc(pic(c))}" alt="" loading="lazy" decoding="async">${stampOn(c, col ? (mine.every(x => x.fin === mine[0].fin) ? mine[0].fin : "") : fin)}
       ${gr ? `<span class="graded">${esc(gradeName(gr))}</span><span class="own ${hasSlab(c, gr) ? "on" : ""}" aria-label="${hasSlab(c, gr) ? "You have this slab" : `Add ${esc(gradeName(gr))} to collection`}">${hasSlab(c, gr) ? ICON.check : ICON.plus}</span>`
-        : `<span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span>`}</div>
+        : `<span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span>${as && (!q || mine.some(x => !x.gr && x.cond === cond)) ? `<span class="graded">${condName(cond)}</span>` : ""}`}</div>
     <div class="nm">${esc(c.name)}</div>
-    <div class="meta"><span>${esc([c.num, ...fins, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && (c.p != null || (col && worth(c, mine))) ? "~" : ""}${money(col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : finOf(c, fin) ? condPrice(c, "NM", undefined, fin).p : c.p)}</span></div>
+    <div class="meta"><span>${esc([c.num, ...fins, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && (c.p != null || (col && worth(c, mine))) ? "~" : ""}${money(as ? as.p : col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : finOf(c, fin) ? condPrice(c, "NM", undefined, fin).p : c.p)}</span></div>
     <div class="sub">${esc(c.x && CUR.kind !== "set" ? `${c.x.l.length > 1 ? c.set.ww : c.x.l[0]} · ${sub.replace(/ \([^)]*\)$/, "")}` : sub)}</div></button>`;
 }
 const PAGE = 60;
@@ -677,6 +679,9 @@ function stickyShadow() {
 // prices: your own price for a card TCGplayer has none for.
 const MAX_COPIES = 999;                      // of one card
 const CONDS = [["NM", "Near Mint"], ["LP", "Lightly Played"], ["MP", "Moderately Played"], ["HP", "Heavily Played"], ["DMG", "Damaged"]];
+const condName = k => CONDS.find(([c]) => c === k)[1];
+// the buttons to pick one: attr is what a tap is known by
+const condPicks = (attr, on, more = []) => `<div class="condpick" role="group" aria-label="Condition">${[...CONDS, ...more].map(([k, n]) => `<button class="${k === on ? "on" : ""}" ${attr}="${k}" title="${n}" aria-label="${n}" aria-pressed="${k === on}">${k === "GR" ? "Slab" : k}</button>`).join("")}</div>`;
 const isCond = k => CONDS.some(([c]) => c === k);
 /* ---- graded copies (slabs) */
 // A copy with gr: {"co": "PSA", "g": "9", "cert": "", "val": null} is graded:
@@ -776,7 +781,7 @@ function addCard(c, cond, fin, gr) {
   const was = owned(c)?.copies || [];
   fin = finOf(c, fin);
   setOwned(c, [...was, newCopy(cond, fin, gr)]);
-  toast(`Added ${c.name}${gr ? `, ${gradeName(gr)}` : ""}${fin ? `, ${FIN[fin][1].replace("Rev", "rev").replace("Reg", "reg").replace("Holo", "holo")}` : ""}${COL.pf ? ` to ${portfolio(COL.pf).name}` : ""}`, () => setOwned(c, was));
+  toast(`Added ${c.name}${gr ? `, ${gradeName(gr)}` : cond && cond !== "NM" ? `, ${condName(cond)}` : ""}${fin ? `, ${FIN[fin][1].replace("Rev", "rev").replace("Reg", "reg").replace("Holo", "holo")}` : ""}${COL.pf ? ` to ${portfolio(COL.pf).name}` : ""}`, () => setOwned(c, was));
   // ask the browser not to clear it when the phone runs low on space
   navigator.storage?.persist?.().catch(() => {});
 }
@@ -791,9 +796,10 @@ function colChanged(cards, typing) {
     if (t && CUR.tile) t.outerHTML = CUR.tile(c);
   }
   CUR.progress?.();
+  if (CUR.kind === "scan") CAM.draw?.();
   if (sheetCard) {
     // nor while a price is being typed
-    const boxes = $("#ownbox").querySelectorAll("[data-copy]"), e = owned(sheetCard);
+    const boxes = $("#ownbox").querySelectorAll("input[data-copy]"), e = owned(sheetCard);
     if (e && boxes.length === e.copies.length && (typing || document.activeElement?.matches("#ownbox input"))) {
       $("#own-note").innerHTML = ownNote(sheetCard);
       for (const n of $("#ownbox").querySelectorAll("[data-slab-note]")) if (e.copies[n.dataset.slabNote].gr) n.innerHTML = slabNote(sheetCard, e.copies[n.dataset.slabNote]);
@@ -1282,7 +1288,7 @@ document.addEventListener("change", async e => {
 /* ---- in a card's close-up */
 function ownBox(c) {
   const e = owned(c);
-  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add ${sheetGr ? `${esc(gradeName(sheetGr))} ` : ""}to collection${COL.pf ? ` · ${esc(portfolio(COL.pf).name)}` : ""}</button>`;
+  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add ${sheetGr ? `${esc(gradeName(sheetGr))} ` : sheetCond !== "NM" ? `${condName(sheetCond)} ` : ""}to collection${COL.pf ? ` · ${esc(portfolio(COL.pf).name)}` : ""}</button>`;
   const many = e.copies.length > 1;
   const pick = (attr, i, all, on, none) => `<select ${attr}="${i}">${none ? `<option value="">${none}</option>` : ""}${all.map(g => `<option value="${g}" ${g === on ? "selected" : ""}>${g}</option>`).join("")}</select>`;
   const slab = (x, i) => `<div class="copyrow"><label class="paid"><span>Graded by</span>${pick("data-gr-co", i, Object.keys(GRADES), x.gr.co)}</label>
@@ -1293,10 +1299,10 @@ function ownBox(c) {
   const pfs = (x, i) => `<div class="chips small pfpick">${COL.data.portfolios.map(p => `<button class="chip opt ${x.pf.includes(p.id) ? "on" : ""}" data-copy-pf="${i}" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-copy-pf="${i}" data-id="+">+ Portfolio</button></div>`;
   return `<div class="ownbox">
       <div class="ownrow"><div class="qty"><button id="own-minus" aria-label="One fewer">−</button><b>${e.copies.length}</b><button id="own-plus" aria-label="One more">+</button></div>
-        <span class="muted">In your collection</span></div>
+        <span class="muted">In your collection${!sheetGr && !e.copies.some(x => !x.gr && x.cond === sheetCond) ? `. + adds a ${condName(sheetCond)} one` : ""}</span></div>
       ${sheetGr && !hasSlab(c, sheetGr) ? `<button class="btn primary wide" id="own-slab">${ICON.plus} Add this ${esc(gradeName(sheetGr))}</button>` : ""}
-      ${e.copies.map((x, i) => `<div class="copy"><div class="copyrow">
-        <label class="paid"><span>${many ? `Copy ${i + 1}` : "Condition"}</span><select data-copy-cond="${i}">${CONDS.map(([k, n]) => `<option value="${k}" ${!x.gr && x.cond === k ? "selected" : ""}>${n}</option>`).join("")}<option value="GR" ${x.gr ? "selected" : ""}>Graded slab</option></select></label>
+      ${e.copies.map((x, i) => `<div class="copy"><div class="paid"><span>${many ? `Copy ${i + 1}` : "Your copy"}: ${x.gr ? "Graded slab" : condName(x.cond)}</span>${condPicks(`data-copy="${i}" data-copy-cond`, x.gr ? "GR" : x.cond, [["GR", "Graded slab"]])}</div>
+        <div class="copyrow">
         <label class="paid"><span>Paid</span><span class="field">$<input data-copy="${i}" inputmode="decimal" placeholder="0.00" value="${x.paid != null ? x.paid.toFixed(2) : ""}"></span></label>
         ${many ? `<button class="copyx" data-copy-del="${i}" aria-label="Take out copy ${i + 1}">${ICON.x}</button>` : ""}</div>
         ${x.gr ? slab(x, i) : ""}${c.fin ? `<div class="copyrow"><label class="paid"><span>Version</span><select data-copy-fin="${i}">${c.fin.map(([k], n) => `<option value="${n ? k : ""}" ${finOf(c, x.fin) === (n ? k : "") ? "selected" : ""}>${FIN[k][1]}</option>`).join("")}</select></label></div>` : ""}${pfs(x, i)}</div>`).join("")}
@@ -1314,6 +1320,9 @@ function ownNote(c) {
 // line up below to open or add.
 const CAM = {worker: null, ready: null, stream: null, video: null, run: 0, look: 0, done: null, score: new Map(), idle: 0, still: false, opening: null,
   fin: null, top: null, told: new Map(), signed: new Map(), slab: null, all: "", again: null};           // its foil, the best match, which look-alike it is, whose signature's on it, what its label says, show them all anyway, list a still picture's again
+// the condition + adds a card in. It stays picked from card to card, for a pile
+// of worn ones, till Cardex is opened again
+CAM.cond = "NM"; CAM.draw = null;
 function scanner() {
   if (CAM.ready) return CAM.ready;
   return CAM.ready = (async () => {
@@ -1575,11 +1584,12 @@ function viewScan() {
         <button class="shutter" id="shutter" aria-label="Scan what's in the frame"></button></div>
       <div class="cammsg" id="cammsg"><div class="spin"></div><span>Getting the scanner ready…</span></div></div>
     <div class="found"><div class="hline"><b id="foundmsg">Hold it 10 inches away</b><div class="photobtns"><button class="btn" id="takephoto">Phone camera</button><button class="btn" id="usephoto">Photos</button></div></div>
+      <div id="addas">${condPicks("data-as", CAM.cond)}</div>
       <div class="hits" id="hits"></div></div>
     <input type="file" id="take" accept="image/*" capture="environment" class="hidden"><input type="file" id="photo" accept="image/*" class="hidden"></div>`;
   setZoom(camZoom);
   CAM.score.clear();
-  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = CAM.slab = CAM.gr = null; CAM.told.clear(); CAM.signed.clear();
+  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = CAM.slab = CAM.gr = CAM.draw = null; CAM.told.clear(); CAM.signed.clear();
   $("#takephoto").onclick = () => $("#take").click();
   $("#usephoto").onclick = () => $("#photo").click();
   $("#take").onchange = $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
@@ -1588,13 +1598,20 @@ function viewScan() {
     if (z) setZoom(+z.dataset.zoom);
     else if (e.target.closest("#shutter")) snap();
   };
+  $("#addas").onclick = e => {
+    const b = e.target.closest("[data-as]");
+    if (!b) return;
+    CAM.cond = b.dataset.as;
+    $("#addas").innerHTML = condPicks("data-as", CAM.cond);
+    CAM.draw?.(true);
+  };
   $("#hits").onclick = e => {
     if (e.target.closest("[data-alike]")) { CAM.all = e.target.closest("[data-alike]").dataset.alike; CAM.again?.(); return; }
     const b = e.target.closest("[data-hit]");
     if (!b) return;
     const c = D.cards[+b.dataset.hit];
-    if (e.target.closest(".own") && !(CAM.gr ? hasSlab(c, CAM.gr) : owned(c))) { addCard(c, "NM", CAM.fins?.get(c.id), CAM.gr); b.querySelector(".own").outerHTML = `<span class="own on">${ICON.check}</span>`; }
-    else openCard(c, CAM.fins?.get(c.id), CAM.gr);
+    if (e.target.closest(".own") && !(CAM.gr ? hasSlab(c, CAM.gr) : owned(c))) addCard(c, CAM.cond, CAM.fins?.get(c.id), CAM.gr);
+    else openCard(c, CAM.fins?.get(c.id), CAM.gr, CAM.gr ? null : CAM.cond);
   };
   startCamera();
 }
@@ -1725,7 +1742,15 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab) {
   if (box.dataset.ids === ids) return;
   box.dataset.ids = ids;
   box.scrollLeft = 0;
-  box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); const f = finHere(c); return tile(c, c.v || (f ? FIN[f][1] : c.set.name), f, gr).replace("data-i=", "data-hit="); }).join("") + (more ? `<button class="alike" data-alike="${esc(name)}">Not it? Show ${more} look-alike${more > 1 ? "s" : ""}</button>` : "") : "";
+  $("#addas").classList.toggle("off", !!gr);       // a slab's grade says it
+  // fetch: get what they sell for in the condition picked, then draw them again
+  CAM.draw = fetch => {
+    if (!box.isConnected) return;
+    box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); const f = finHere(c); return tile(c, c.v || (f ? FIN[f][1] : c.set.name), f, gr, CAM.cond).replace("data-i=", "data-hit="); }).join("") + (more ? `<button class="alike" data-alike="${esc(name)}">Not it? Show ${more} look-alike${more > 1 ? "s" : ""}</button>` : "") : "";
+    const need = fetch && show && CAM.cond !== "NM" && !gr ? best.map(([id]) => D.byId.get(id)).filter(c => !CV.has(c.id)) : [], draw = CAM.draw;
+    if (need.length) Promise.all(need.map(condFor)).then(() => { if (CAM.draw === draw) draw(); });
+  };
+  CAM.draw(true);
 }
 const again = `<button class="btn" data-cam>Scan another</button>`;
 // the shutter: keep what's in the frame now and give the best guesses for it
@@ -1797,10 +1822,11 @@ document.addEventListener("visibilitychange", () => {
 const sheet = $("#sheet");
 let sheetCard = null, sheetCond = "NM", sheetFin = "", sheetGr = null;
 
-// fin: the version to show it as, and gr: the grade on its label, from the camera
-let openFin = "", openGr = null;
-function openCard(c, fin = "", gr = null) {
-  openFin = fin; openGr = gr;
+// fin: the version to show it as, gr: the grade on its label, and cond: the condition
+// picked there, from the Scan page
+let openFin = "", openGr = null, openCond = null;
+function openCard(c, fin = "", gr = null, cond = null) {
+  openFin = fin; openGr = gr; openCond = cond;
   sheetPushed = true;
   location.hash = `${CUR.path}?c=${c.id}`;
 }
@@ -1820,7 +1846,9 @@ function syncSheet(id) {
     return;
   }
   if (sheetCard === c) return;
-  sheetCard = c; sheetCond = "NM"; sheetFin = finOf(c, openFin); sheetGr = openGr; openFin = ""; openGr = null;
+  // the one your copies are in, if they're all the same
+  const had = [...new Set((owned(c)?.copies || []).map(x => x.gr ? "NM" : x.cond))];
+  sheetCard = c; sheetCond = openCond && openCond !== "NM" ? openCond : had.length === 1 ? had[0] : "NM"; openCond = null; sheetFin = finOf(c, openFin); sheetGr = openGr; openFin = ""; openGr = null;
   sheet.classList.remove("hidden");
   document.body.classList.add("locked");
   drawSheet(c);
@@ -1878,7 +1906,7 @@ function priceBox(c) {
   if (p == null) return `<div class="price"><b>—</b><span class="muted">${c.x ? "no price found for it yet" : "no sales or listings on TCGplayer"}</span></div>${myPriceBox(c)}`;
   const why = sheetFin ? (est ? "estimated" : "") : c.k === 4 && sheetCond === "NM" ? `${c.x.shop}, ${day(c.x.at)}` : sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
   return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market price"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>${picks}
-    <div class="condpick" role="group" aria-label="Condition">${CONDS.map(([k, n]) => `<button class="${k === sheetCond ? "on" : ""}" data-cond="${k}" title="${n}">${k}</button>`).join("")}</div>
+    ${condPicks("data-cond", sheetCond)}
     ${c.k === 5 ? myPriceBox(c) : ""}`;
 }
 const myPriceBox = c => `<label class="paid myprice"><span>Your own price for it</span><span class="field">$<input id="myprice" inputmode="decimal" placeholder="0.00" value="${COL.data.prices[c.key]?.toFixed(2) || ""}"></span></label>`;
@@ -1974,9 +2002,13 @@ function condTable(c, p) {
     <div class="note">${when}${guessed ? " ~ is an estimate from the conditions that have a price." : ""}</div>`;
 }
 sheet.addEventListener("click", e => {
+  // what's being typed is kept first: a tap on a button doesn't end that on an iPhone
+  if (e.target.closest("button") && document.activeElement?.matches("#ownbox input")) document.activeElement.blur();
   const c = sheetCard, have = c && owned(c);
+  const mine = e.target.closest("[data-copy-cond]");
+  if (mine) return setCopyCond(c, +mine.dataset.copy, mine.dataset.copyCond);
   const pick = e.target.closest("[data-cond]");
-  if (pick) { sheetCond = pick.dataset.cond; if (sheetGr) { sheetGr = null; $("#ownbox").innerHTML = ownBox(c); } return drawPicked(c); }
+  if (pick) { sheetCond = pick.dataset.cond; sheetGr = null; $("#ownbox").innerHTML = ownBox(c); return drawPicked(c); }
   const ver = e.target.closest("[data-fin]");
   if (ver) { sheetFin = ver.dataset.fin; return drawPicked(c); }
   if (e.target.closest("#own-add, #own-slab")) return addCard(c, sheetCond, sheetFin, sheetGr);
@@ -2001,6 +2033,17 @@ sheet.addEventListener("click", e => {
   const a = e.target.closest("a[href^='#/']");
   if (a) { forward = true; }
 });
+// copy i is in this condition, or "GR": it's a slab
+function setCopyCond(c, i, to) {
+  const was = owned(c).copies, {gr, ...plain} = was[i];
+  if (to === (gr ? "GR" : plain.cond)) return;
+  const next = to === "GR" ? {...plain, gr: readGrade({co: "PSA"})} : {...plain, cond: to};
+  // the price above goes with it when it's the only one
+  if (was.length === 1 && to !== "GR") { sheetCond = to; sheetGr = null; }
+  setOwned(c, was.map((x, j) => j === i ? next : x));
+  drawPicked(c);
+  if (gr && (gr.cert || gr.val)) toast(`No longer ${gradeName(gr)}`, () => setOwned(c, was));
+}
 sheet.addEventListener("change", e => {
   const c = sheetCard, t = e.target, have = c && owned(c);
   const typed = () => { const n = parseFloat(t.value.replace(/[^0-9.]/g, "")), v = isFinite(n) ? Math.round(n * 100) / 100 : null; t.value = v != null ? v.toFixed(2) : ""; return v; };
@@ -2013,18 +2056,16 @@ sheet.addEventListener("change", e => {
   }
   if (!have) return;
   const gr = ["grCo", "grG", "grCert", "grVal"].find(k => t.dataset[k] != null);
-  if (gr || t.value === "GR" || (t.dataset.copyCond != null && have.copies[t.dataset.copyCond].gr)) {
-    const i = +(gr ? t.dataset[gr] : t.dataset.copyCond), was = have.copies, x = was[i];
-    const to = !gr ? (t.value === "GR" ? {co: "PSA", g: "", cert: "", val: null} : null) : {...x.gr, ...(gr === "grCo" ? {co: t.value} : gr === "grG" ? {g: t.value} : gr === "grCert" ? {cert: t.value} : {val: typed()})};
-    const {gr: _, ...plain} = x, next = to ? {...x, gr: readGrade(to)} : {...plain, cond: t.value};
+  if (gr) {
+    const i = +t.dataset[gr], x = have.copies[i];
+    const next = {...x, gr: readGrade({...x.gr, ...(gr === "grCo" ? {co: t.value} : gr === "grG" ? {g: t.value} : gr === "grCert" ? {cert: t.value} : {val: typed()})})};
     if (gr === "grCert") t.value = next.gr.cert;
-    setOwned(c, was.map((y, j) => j === i ? next : y), gr === "grCert" || gr === "grVal");
-    if (!to && (x.gr.cert || x.gr.val)) toast(`No longer ${gradeName(x.gr)}`, () => setOwned(c, was));
+    setOwned(c, have.copies.map((y, j) => j === i ? next : y), gr === "grCert" || gr === "grVal");
     return;
   }
-  const at = t.dataset.copy ?? t.dataset.copyCond ?? t.dataset.copyFin;
+  const at = t.dataset.copy ?? t.dataset.copyFin;
   if (at == null) return;
-  const now = t.dataset.copy != null ? {paid: typed()} : t.dataset.copyFin != null ? {fin: t.value} : {cond: t.value};
+  const now = t.dataset.copy != null ? {paid: typed()} : {fin: t.value};
   setOwned(c, have.copies.map((x, j) => j === +at ? {...x, ...now} : x), true);
 });
 sheet.addEventListener("keydown", e => { if (e.target.matches("#ownbox input, #myprice") && e.key === "Enter") e.target.blur(); });

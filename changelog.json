@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.11.0",
+      "date": "2026-12-23",
+      "title": "Pick the condition while you scan",
+      "notes": [
+        "The Scan page has buttons for the condition: NM, LP, MP, HP and DMG. Tap DMG and + adds the card as Damaged, with the price for that condition.",
+        "It stays picked from card to card, so a pile of worn cards only needs one tap. It's back to NM when Cardex is opened again.",
+        "Opening a card from the scanner keeps the condition you picked, and the add button says which one it adds.",
+        "On a card you have, each copy's condition is one tap now, not a menu. Slab is there too.",
+        "A card opens at the price for the condition yours is in, if your copies are all the same."
+      ]
+    },
+    {
       "version": "2.10.0",
       "date": "2026-12-23",
       "title": "The scanner reads slab labels",
