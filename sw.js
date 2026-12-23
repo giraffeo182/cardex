@@ -2,7 +2,7 @@
 // icons) so it opens instantly and offline. It serves the saved copy and
 // fetches a fresh one behind it, so a new version shows the time after.
 // The card data is kept by the page (app.js), and pictures by the browser.
-const SHELL = "cardex-shell-v7";
+const SHELL = "cardex-shell-v8";
 const FILES = ["./", "index.html", "app.js", "scan.js", "finish.bin", "changelog.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", e => {

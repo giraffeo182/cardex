@@ -2,6 +2,20 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.5.0",
+      "date": "2026-12-23",
+      "title": "Last sale, market price and more on every card",
+      "notes": [
+        "A card's page now shows what it last sold for and when, next to the market price, for the version and condition you pick.",
+        "It also shows how many sold in the past month and year, the lowest and highest sale of the year, a chart of the market price over the past year, and the last five sales on TCGplayer.",
+        "What copies are listed for is shown separately from what they sold for. For cards worth over $5 that's the cheapest one in the condition you picked, and it says so when that's well over market price.",
+        "It warns you when so few copies sold that the market price is only a rough guess.",
+        "The TCGplayer button opens the page for the version and condition you picked, so its prices match.",
+        "Reverse holos that hadn't sold in the last month now get a price instead of a dash, like the stamped Grovyle from EX Emerald.",
+        "The new details fill in over a day or two, the most valuable cards first."
+      ]
+    },
+    {
       "version": "2.4.0",
       "date": "2026-12-23",
       "title": "Reverse holos, 1st Editions and more stamps",

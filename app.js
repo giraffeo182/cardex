@@ -1444,12 +1444,13 @@ function drawSheet(c) {
         ${c.x ? `<div class="note">Only printed in ${esc(new Intl.ListFormat("en").format(c.x.l))}</div>` : s.jp ? `<div class="note">Never printed in English</div>` : ""}
         <div id="price">${priceBox(c)}</div>
         <div id="ownbox">${ownBox(c)}</div>
-        <div id="conds"><div class="note">Loading prices by condition…</div></div>
+        <div id="sales"></div>
+        <div id="conds"><div class="note">Loading sales and prices by condition…</div></div>
         ${mons.length ? `<div class="monrow">${mons.map(m => `<a class="mon" href="#/mon/${m.n}"><img src="${sprite(m.n)}" alt="">${esc(m.name)}<span>${m.count}</span></a>`).join("")}</div>` : ""}
         ${D.pictured.has(c.i) ? `<div class="note">Also in the picture</div><div class="monrow tight">${D.pictured.get(c.i).map(x => [D.mons.get(x.n), x.note]).filter(([m]) => m).map(([m, note]) =>
           `<a class="mon" href="#/mon/${m.n}/cameos"><img src="${sprite(m.n)}" alt="">${esc(m.name)}${note ? `<span>${esc(note)}</span>` : ""}</a>`).join("")}</div>` : ""}
         <div class="links">
-          ${!c.x ? `<a class="btn" href="https://www.tcgplayer.com/product/${c.id}" target="_blank" rel="noopener">TCGplayer ↗</a>`
+          ${!c.x ? `<a class="btn" id="tcg" href="${esc(tcgUrl(c))}" target="_blank" rel="noopener">TCGplayer ↗</a>`
             : c.x.shop === "Cardmarket" && c.x.url ? `<a class="btn" href="${esc(c.x.url)}" target="_blank" rel="noopener">Cardmarket ↗</a>` : ""}
           <a class="btn" href="${esc(ebay)}" target="_blank" rel="noopener">eBay sold ↗</a>
         </div>
@@ -1464,15 +1465,83 @@ function priceBox(c) {
   if (p == null && sheetFin) return `<div class="price"><b>—</b><span class="muted">no sales of the ${FIN[sheetFin][1]} yet</span></div>${picks}`;
   if (p == null) return `<div class="price"><b>—</b><span class="muted">${c.x ? "no price found for it yet" : "no sales or listings on TCGplayer"}</span></div>${myPriceBox(c)}`;
   const why = sheetFin ? (est ? "estimated" : "") : c.k === 4 && sheetCond === "NM" ? `${c.x.shop}, ${day(c.x.at)}` : sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
-  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>${picks}
+  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market price"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>${picks}
     <div class="condpick" role="group" aria-label="Condition">${CONDS.map(([k, n]) => `<button class="${k === sheetCond ? "on" : ""}" data-cond="${k}" title="${n}">${k}</button>`).join("")}</div>
     ${c.k === 5 ? myPriceBox(c) : ""}`;
 }
 const myPriceBox = c => `<label class="paid myprice"><span>Your own price for it</span><span class="field">$<input id="myprice" inputmode="decimal" placeholder="0.00" value="${COL.data.prices[c.key]?.toFixed(2) || ""}"></span></label>`;
 function showConds(c, p) {
+  (COND.done ??= new Map()).set(c.id, p);
+  $("#sales").innerHTML = salesBox(c, p);
+  if ($("#tcg")) $("#tcg").href = tcgUrl(c);
   $("#conds").innerHTML = condTable(c, p);
   if (document.activeElement?.id !== "myprice") $("#price").innerHTML = priceBox(c);
   if (owned(c) && !document.activeElement?.matches("#ownbox *")) $("#ownbox").innerHTML = ownBox(c);
+}
+// the page there, for the version and condition picked: without them its prices
+// are for every kind of copy together
+function tcgUrl(c) {
+  const kind = sheetKind(c), q = new URLSearchParams({Language: c.set.jp ? "Japanese" : "English"});
+  if (kind) { q.set("Printing", kind); q.set("Condition", CONDS.find(([k]) => k === sheetCond)[1]); }
+  return `https://www.tcgplayer.com/product/${c.id}?${q}`;
+}
+const sheetKind = c => sheetFin ? FIN[sheetFin][0] : mainPrinting(c, CV.get(c.id)) || (c.fin ? FIN[c.fin[0][0]][0] : null);
+// what's changed by picking another version or condition
+function drawPicked(c) {
+  $("#price").innerHTML = priceBox(c);
+  $("#sales").innerHTML = salesBox(c, COND.done?.get(c.id));
+  if ($("#tcg")) $("#tcg").href = tcgUrl(c);
+}
+const kindName = k => Object.values(FIN).find(([n]) => n === k)?.[1] || k;
+const weekOf = (p, ago) => new Date(Date.parse(p.w + "T12:00:00") - ago * 7 * 864e5).toISOString().slice(0, 10);
+const span = (a, b) => a === b ? money(a) : `${money(a)}–${money(b)}`;
+// what sold, when and for how much, and what's for sale: for the version and
+// condition picked (catalog.py's CONDITION PRICES says what's in p)
+function salesBox(c, p) {
+  if (!p?.s) return "";                      // not looked up yet
+  const kind = sheetKind(c), name = CONDS.find(([k]) => k === sheetCond)[1], r = p.v?.[kind]?.[sheetCond];
+  // (the latest sales can be a day or two ahead of the year's figures)
+  const mine = p.s.filter(x => x[1] === kind && x[2] === sheetCond), month = new Date(Date.parse(p.at) - 30 * 864e5).toISOString().slice(0, 10);
+  const many = l => l.reduce((t, x) => t + x[5], 0), sold30 = Math.max(r?.[1] || 0, many(mine.filter(x => x[0] >= month)));
+  const stat = (k, v, s) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  const out = [], exact = mine[0];
+  const year = Math.max(r?.[2] || 0, sold30);
+  if (exact) out.push(stat("Last sold", money(exact[3]), `${esc(day(exact[0]))}${exact[4] ? ` + ${money(exact[4])} shipping` : ""}`));
+  else if (r?.length > 3) out.push(stat("Last sold", span(r[4], r[5]), `Week of ${esc(day(weekOf(p, r[3])))}`));
+  else out.push(stat("Last sold", "—", "None in the past year"));
+  out.push(stat("Copies sold", `${year.toLocaleString()} <small>in a year</small>`, `${sold30.toLocaleString()} in the last 30 days`));
+  if (r?.length > 3) out.push(stat("Sold for, past year", span(Math.min(r[6], ...mine.map(x => x[3])), Math.max(r[7], ...mine.map(x => x[3]))), "Lowest and highest sale"));
+  const l = p.l?.[kind]?.[sheetCond], letter = Object.keys(FIN).find(k => FIN[k][0] === kind), a = p.a?.[letter];
+  if (l) out.push(stat("Cheapest for sale", money(l[0]), `${name}${l[1] ? ` + ${money(l[1])} shipping` : ", free shipping"}`));
+  else if (a && /NM|LP/.test(sheetCond)) out.push(stat("Cheapest for sale", money(a[0]), "Lightly Played or better"));
+  if (a?.[1]) out.push(stat("Middle asking price", money(a[1]), "Half are listed for less"));
+  if (p.n) out.push(stat("For sale now", p.n.toLocaleString(), "Every version and condition"));
+  const price = r?.[0], notes = [], shown = condPrice(c, sheetCond, undefined, sheetFin).p;
+  if (price && shown && Math.max(price / shown, shown / price) > 1.5) notes.push(`TCGplayer's prices disagree: ${money(shown)} for the card overall, ${money(price)} for ${name} copies alone.`);
+  if (price != null && year < 6) notes.push(year ? `Only ${year} ${name} ${year === 1 ? "copy" : "copies"} sold in the past year, so the market price is a rough guess.`
+    : `No ${name} copies sold in the past year, so the market price is from older sales.`);
+  if (l && price != null && l[0] > price * 1.25) notes.push(`The cheapest ${name} one for sale is asking ${Math.round((l[0] / price - 1) * 100)}% over market price.`);
+  return `<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${yearChart(p, kind)}${latest(c, p)}`;
+}
+// its market price over the past year
+function yearChart(p, kind) {
+  const [code, all] = p.h?.[kind] || [], from = all?.findIndex(v => v > 0) ?? -1;
+  if (from < 0 || all.length - from < 3) return "";
+  // (kept to the dollar from $100 up, but today's is known to the cent)
+  const vs = [...all.slice(from, -1), p.v?.[kind]?.[code]?.[0] ?? all.at(-1)], usd = v => v >= 100 && v === Math.round(v) ? "$" + v.toLocaleString("en-US") : money(v);
+  const lo = Math.min(...vs), hi = Math.max(...vs), W = 300, H = 70, now = vs.at(-1), was = vs[0], pct = Math.round((now / was - 1) * 100);
+  const xy = vs.map((v, i) => `${(i / (vs.length - 1) * W).toFixed(1)},${(H - 4 - (hi > lo ? (v - lo) / (hi - lo) : .5) * (H - 8)).toFixed(1)}`);
+  return `<div class="yr"><div class="hline"><b>Market price, past year</b><span>${CONDS.find(([k]) => k === code)[1]}</span></div>
+    <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="From ${usd(was)} to ${usd(now)}"><polyline points="${xy.join(" ")}"/></svg>
+    <div class="hline"><span>${esc(day(weekOf(p, (vs.length - 1) * 2)))}: ${usd(was)}</span><span class="${pct > 0 ? "up" : pct < 0 ? "down" : ""}">${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct)}%</span><span>Now: ${usd(now)}</span></div>
+    ${hi > lo ? `<div class="note">Low ${usd(lo)}, high ${usd(hi)}</div>` : ""}</div>`;
+}
+function latest(c, p) {
+  if (!p.s.length) return "";
+  const more = new Set([...Object.keys(p.v || {}), ...p.s.map(x => x[1])]).size > 1;
+  return `<table class="conds sold"><thead><tr><th>Latest sales</th><th>${more ? "Version" : ""}</th><th>Sold for</th></tr></thead><tbody>${p.s.map(([d, k, code, price, ship, n]) =>
+    `<tr><td>${esc(day(d))}</td><td>${more ? esc(kindName(k)) + " · " : ""}${code}${n > 1 ? ` × ${n}` : ""}</td><td><b>${money(price)}</b>${ship ? `<span class="s">+ ${money(ship)} shipping</span>` : ""}</td></tr>`).join("")}</tbody></table>
+    <div class="note">The last ${p.s.length > 1 ? p.s.length + " copies" : "copy"} sold on TCGplayer, any ${more ? "version and " : ""}condition.</div>`;
 }
 function condTable(c, p) {
   if (p == null) return `<div class="note">Couldn't load prices by condition. Check your connection.</div>`;
@@ -1483,13 +1552,14 @@ function condTable(c, p) {
   // nearest condition that has one
   const cell = (x, k) => {
     const q = x && v[x][k], {p: price} = condPrice(!x || x === main_ ? c : {...c, p: null}, k, x ? v[x] : null);
-    return q ? `<td><b>${money(q[0])}</b><span class="s">${Number(q[1]).toLocaleString()} sold</span></td>`
+    return q ? `<td><b>${money(q[0])}</b><span class="s">${p.s ? q.length > 3 ? `last ${money(q[4] === q[5] ? q[4] : (q[4] + q[5]) / 2)}<br>${q[2].toLocaleString()} sold` : "none sold" : `${Number(q[1]).toLocaleString()} sold`}</span></td>`
       : price != null ? `<td class="est"><b>~${money(price)}</b><span class="s">estimate</span></td>` : `<td class="none">—</td>`;
   };
   const cols = kinds.length ? kinds : [null], guessed = cols.some(x => CONDS.some(([k]) => !x || !v[x][k]));
   const rows = CONDS.map(([k, name]) => `<tr><td>${name}</td>${cols.map(x => cell(x, k)).join("")}</tr>`).join("");
   const when = c.x ? `TCGplayer doesn't sell this one.${c.k === 4 ? ` Its price is ${c.x.shop === "eBay" ? "from eBay" : "from Cardmarket, in euros turned into dollars"}, and doesn't change daily.` : ""}`
-    : !kinds.length ? "TCGplayer has no sales of it by condition." : p.last != null
+    : !kinds.length ? "TCGplayer has no sales of it by condition."
+    : p.s ? `Market price, what the last ones sold for, and copies sold in the past year, on TCGplayer as of ${esc(day(p.at))}.` : p.last != null
     ? `No sales in the last 30 days, so these are TCGplayer's prices from ${p.last ? `when it last sold, the week of ${esc(day(p.last))}` : "before this year"}.`
     : `TCGplayer market price by condition and copies sold in the last 30 days, as of ${esc(day(p.at))}.`;
   return `<table class="conds"><thead><tr><th>Condition</th>${cols.map(x => `<th>${esc(x || "Price")}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
@@ -1498,9 +1568,9 @@ function condTable(c, p) {
 sheet.addEventListener("click", e => {
   const c = sheetCard, have = c && owned(c);
   const pick = e.target.closest("[data-cond]");
-  if (pick) { sheetCond = pick.dataset.cond; $("#price").innerHTML = priceBox(c); return; }
+  if (pick) { sheetCond = pick.dataset.cond; return drawPicked(c); }
   const ver = e.target.closest("[data-fin]");
-  if (ver) { sheetFin = ver.dataset.fin; $("#price").innerHTML = priceBox(c); return; }
+  if (ver) { sheetFin = ver.dataset.fin; return drawPicked(c); }
   if (e.target.closest("#own-add")) return addCard(c, sheetCond, sheetFin);
   if (e.target.closest("#own-plus")) return setOwned(c, [...have.copies, newCopy(sheetCond, sheetFin)]);
   const pf = e.target.closest("[data-copy-pf]");
