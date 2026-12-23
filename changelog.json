@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.14.0",
+      "date": "2026-12-23",
+      "title": "Reads the number on old cards properly",
+      "notes": [
+        "A holo Pinsir (9/64) could still come up as the plain one (25/64). The scanner was reading the number from a shrunken picture, where a 9 and a 25 look nearly the same. It now reads it from the full picture.",
+        "The camera runs at 4K on phones that allow it, so small print is twice as sharp.",
+        "It finds the number on a card in a sleeve too. Before, the sleeve's edges threw it off.",
+        "When the number says which card it is, that card comes first even if glare hides the picture.",
+        "Reprints and promos of the same card come after the original when it can't tell them apart."
+      ]
+    },
+    {
       "version": "2.13.0",
       "date": "2026-12-23",
       "title": "Steadier scanning, and the right old card",

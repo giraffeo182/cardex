@@ -1432,7 +1432,8 @@ async function askWorker(m, moved) {
   if (got.error) throw new Error(got.error);
   return got;
 }
-async function lookIn(img, x, y, w, h, finish = null) {
+// full: {img, x, y, k}, the picture this one's made from, at k its size and from (x, y) on
+async function lookIn(img, x, y, w, h, finish = null, full = {img, x: 0, y: 0, k: 1}) {
   const [w0, h0] = LOOK, W = w0 * SHARP, H = h0 * SHARP;
   const ctx = drawn(sharpCanvas, W, H);
   // only the part that's there: Safari draws nothing for a box that's partly outside
@@ -1445,7 +1446,29 @@ async function lookIn(img, x, y, w, h, finish = null) {
   const {data} = small.getImageData(0, 0, w0, h0);
   // where the card should be, in case its edges can't be made out
   const boxes = [.8, .9, 1].map(s => { const bw = w0 / 1.5 * s, bh = h0 / 1.5 * s; return [(w0 - bw) / 2, (h0 - bh) / 2, bw, bh]; });
-  return askWorker({rgba: data, w: w0, h: h0, boxes, big, bw: W, bh: H, finish}, [data.buffer, big.buffer]);
+  const got = await askWorker({rgba: data, w: w0, h: h0, boxes, big, bw: W, bh: H, finish}, [data.buffer, big.buffer]);
+  if (got.twins) got.told.push(...await numberIn(full.img, got.at.map(([u, v]) => [full.x + (x + u * w) / full.k, full.y + (y + v * h) / full.k])).catch(() => []));
+  return got;
+}
+// a part of the card, cut from the picture itself, as sharp as that is, for the
+// card at most `wide` across. at: the card's corners, in the picture's own
+// pixels. -> {rgba, w, h, q: the corners in it}, null when there's not enough
+function cutOut(img, at, [u0, v0, u1, v1], wide) {
+  const [a, b, c, d] = at, spot = (u, v) => [0, 1].map(i => a[i] * (1 - u) * (1 - v) + b[i] * u * (1 - v) + c[i] * u * v + d[i] * (1 - u) * v);
+  const all = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => spot(...p)), side = i => all.map(p => p[i]);
+  const x = Math.min(...side(0)), y = Math.min(...side(1)), w = Math.max(...side(0)) - x, h = Math.max(...side(1)) - y;
+  const k = Math.min(1, wide / Math.hypot(b[0] - a[0], b[1] - a[1])), W = Math.round(w * k), H = Math.round(h * k);
+  const l = Math.max(0, x), t = Math.max(0, y), r = Math.min(img.videoWidth || img.naturalWidth || img.width, x + w), z = Math.min(img.videoHeight || img.naturalHeight || img.height, y + h);
+  if (!(W > 40 && H > 20 && W * H < 4e6) || r <= l || z <= t) return null;
+  const ctx = drawn(labelCanvas, W, H);
+  ctx.drawImage(img, l, t, r - l, z - t, (l - x) * k, (t - y) * k, (r - l) * k, (z - t) * k);
+  return {rgba: ctx.getImageData(0, 0, W, H).data, w: W, h: H, q: at.map(([p, q]) => [(p - x) * k, (q - y) * k])};
+}
+// an old card's number, for which of the ones with its picture it is. It's tiny:
+// at lookIn()'s size a 9 and a 25 are all but the same
+async function numberIn(img, at) {
+  const num = cutOut(img, at, [.6, .85, 1.06, 1.06], 800);
+  return num ? (await askWorker({num}, [num.rgba.buffer])).told : [];
 }
 
 /* ---- a graded card's label */
@@ -1454,16 +1477,8 @@ async function lookIn(img, x, y, w, h, finish = null) {
 // corners, in the picture's own pixels. -> what scan.js reads there: see
 // readLabel(); null when there's no label
 async function labelIn(img, at) {
-  const [a, b, c, d] = at, spot = (u, v) => [0, 1].map(i => a[i] * (1 - u) * (1 - v) + b[i] * u * (1 - v) + c[i] * u * v + d[i] * (1 - u) * v);
-  const all = [[-.35, -.72], [1.35, -.72], [1.35, .06], [-.35, .06]].map(p => spot(...p)), side = i => all.map(p => p[i]);
-  const x = Math.min(...side(0)), y = Math.min(...side(1)), w = Math.max(...side(0)) - x, h = Math.max(...side(1)) - y;
-  const k = Math.min(1, 504 / Math.hypot(b[0] - a[0], b[1] - a[1])), W = Math.round(w * k), H = Math.round(h * k);
-  const l = Math.max(0, x), t = Math.max(0, y), r = Math.min(img.videoWidth || img.naturalWidth || img.width, x + w), z = Math.min(img.videoHeight || img.naturalHeight || img.height, y + h);
-  if (!(W > 40 && H > 20 && W * H < 4e6) || r <= l || z <= t) return null;
-  const ctx = drawn(labelCanvas, W, H);
-  ctx.drawImage(img, l, t, r - l, z - t, (l - x) * k, (t - y) * k, (r - l) * k, (z - t) * k);
-  const {data} = ctx.getImageData(0, 0, W, H);
-  return (await askWorker({slab: {rgba: data, w: W, h: H, q: at.map(([p, q]) => [(p - x) * k, (q - y) * k])}}, [data.buffer])).slab;
+  const slab = cutOut(img, at, [-.35, -.72, 1.35, .06], 504);
+  return slab && (await askWorker({slab}, [slab.rgba.buffer])).slab;
 }
 // what the looks so far come to: {co, g, cert}, g and cert empty when they
 // can't be made out, or null when it isn't a slab. got: labelIn()'s answer,
@@ -1592,7 +1607,9 @@ async function openingCamera() {
     if (await moving(video, 2500)) return video;
   }
   endCamera();
-  CAM.stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: "environment", width: {ideal: 1920}, height: {ideal: 1080}}});
+  // as sharp as it goes: an old card's number is only a few dots high at 1920 wide
+  const ask = (width, height) => navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: "environment", width: {ideal: width}, height: {ideal: height}}});
+  CAM.stream = await ask(3840, 2160).catch(e => { if (e.name === "NotAllowedError") throw e; return ask(1920, 1080); });
   const track = CAM.stream.getVideoTracks()[0];
   if (track.getCapabilities?.().focusMode?.includes("continuous")) track.applyConstraints({advanced: [{focusMode: "continuous"}]}).catch(() => {});
   video.srcObject = CAM.stream;
@@ -1747,11 +1764,23 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab) {
   }
   for (const [id, s] of CAM.score) { const v = s * .6 + (now.get(id) || .4) * .4; if (v < .5) CAM.score.delete(id); else CAM.score.set(id, v); }
   for (const [id, s] of now) if (!CAM.score.has(id)) CAM.score.set(id, asked ? s : s * .85);
+  // what the numbers say of old cards with the same picture: [card, how surely it's
+  // that and not the next best]. A reprint goes with the card it's a reprint of
+  const twins = new Map();
+  for (const [a, b, v, twin] of CAM.told.values()) if (twin) for (const [id, by] of [[a, -v], [b, v]]) twins.set(id, Math.min(by, twins.get(id) ?? 9));
+  const parent = c => c?.of >= 0 && twins.has(D.cards[c.of]?.id) ? D.cards[c.of].id : 0;
   // of cards that look the same, the plain one before its variants and reprints
-  const order = ([id, s]) => { const c = D.byId.get(id); return s - (c.v ? .006 : 0) - (c.of >= 0 ? .006 : 0) - (c.ntl ? .01 : 0); };
+  const order = ([id, s]) => { const c = D.byId.get(id); return s - (c.v ? .006 : 0) - (parent(c) ? .03 : c.of >= 0 ? .006 : 0) - (c.ntl ? .01 : 0); };
   const seen = new Map([...CAM.score].filter(([id]) => D.byId.has(id))), out = new Map();
   for (const [a, b, v] of CAM.told.values()) if (Math.abs(v) > TOLD) out.set(v > 0 ? a : b, v > 0 ? b : a);
   for (const [lost, won] of out) if (seen.has(lost) && !seen.has(won) && !out.has(won) && D.byId.has(won)) seen.set(won, seen.get(lost));
+  for (const [id, by] of twins) if (by > -1 && D.byId.has(id)) {
+    // the picture can be all glare, and then the right one isn't even among those that
+    // look like it: it's there too when the number says so, or can't tell
+    const kin = plainName(D.byId.get(id)), s = Math.max(0, ...[...seen].filter(([k]) => (twins.has(k) || parent(D.byId.get(k))) && plainName(D.byId.get(k)) === kin).map(([, s]) => s));
+    if (s) seen.set(id, Math.max(seen.get(id) || 0, by > .3 ? s : s - .02));
+  }
+  for (const id of [...seen.keys()]) { const p = parent(D.byId.get(id)); if (p && out.has(p)) out.set(id, out.get(p)); }
   // only when the one it lost to is there itself
   const hidden = [...out].filter(([lost, won]) => seen.has(lost) && seen.has(won) && !out.has(won)).map(([lost]) => lost);
   const first = [...seen].sort((a, b) => b[1] - a[1])[0], name = first && plainName(D.byId.get(first[0]));
@@ -1795,7 +1824,9 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab) {
   if (CAM.slab && CAM.slab.of !== of) CAM.slab = null;
   const gr = of ? sawLabel(slab, asked, of) : null;
   // nothing that's clearly not it. Only 1 in 20 times did another Pokemon come within .12
-  if (sure) best = best.filter(([id, v]) => v >= top - (plainName(D.byId.get(id)) === name ? .2 : .12));
+  // (none at all once its number's been read)
+  const read = [...CAM.told.values()].some(([a, b, v, twin]) => twin && Math.abs(v) > TOLD && (v > 0 ? b : a) === best[0]?.[0]);
+  if (sure) best = best.filter(([id, v]) => plainName(D.byId.get(id)) === name ? v >= top - .2 : !read && v >= top - .12);
   steady(!show ? null : {name, sure, gr, more: CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length,
     fins: new Map(is && is.c.fin ? [[is.c.id, is.fin]] : []), cards: best.map(([id]) => ({id, f: finHere(D.byId.get(id))}))}, asked);
 }
@@ -1911,7 +1942,7 @@ async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
     const all = new Map(), side = Math.min(cv.width, cv.height * LOOK[0] / LOOK[1]);
     for (const s of sizes) {
       const w = side * s, h = w * LOOK[1] / LOOK[0];
-      const look = ask => lookIn(cv, (cv.width - w) / 2, (cv.height - h) / 2, w, h, ask);
+      const look = ask => lookIn(cv, (cv.width - w) / 2, (cv.height - h) / 2, w, h, ask, {img: full, x: x0, y: y0, k});
       let got = await look();
       const need = here() && (got.hits[0]?.[1] || 0) > most && stampsFor(got.hits);
       if (need) await need;
