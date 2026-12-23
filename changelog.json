@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.10.0",
+      "date": "2026-12-23",
+      "title": "The scanner reads slab labels",
+      "notes": [
+        "Scan a graded card and Cardex reads its label too: who graded it and the grade. It shows on the match, like PSA 9, and + adds that slab to your collection.",
+        "It knows PSA, CGC (and its older blue label), BGS, TAG, SGC and ACE labels.",
+        "It fills in the cert number when it's clear enough to read. Phone camera and Photos are sharper than the live view, so they get it more often. TAG's is too small, so type that one in. Give the number a quick look: about 3 in 100 come out wrong.",
+        "If it can't make out the grade, it adds the slab with just the company, and you pick the grade.",
+        "Labels from other companies can be taken for one of these. If it's wrong, open the card and change it there."
+      ]
+    },
+    {
       "version": "2.9.0",
       "date": "2026-12-23",
       "title": "Graded slabs",

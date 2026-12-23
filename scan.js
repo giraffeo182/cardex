@@ -16,7 +16,11 @@
  *      the same it's more like: [[one, other, under 0 for the one, over 0 for the other]...].
  *      finish: {foil: how much it's like each kind, first: over 0 for a 1st
  *      Edition stamp, ball: over 0 for Master Balls, under 0 for Poke
- *      Balls}, for what was asked.
+ *      Balls}, for what was asked. at: the card's corners, as shares of the
+ *      picture's width and height.
+ * And: {labels: labels.bin's} any time, then {look, slab: {rgba, w, h, q}}, a
+ *      picture of the card and what's above it with the card's corners in it:
+ *      {look, slab: null, or readLabel()'s answer}.
  */
 "use strict";
 const GX = 10, GY = 14, CELL = 5, DIMS = GX * GY;
@@ -443,32 +447,37 @@ function tellSigned(hits, rgba, w, h, scale) {
 // Three small neural networks (and focused()'s numbers), taught with thousands of sellers' photos
 // (finish_train.py in PokeSniper). finish.bin: "CXF1", how long its description
 // is, that, then the weights, a byte each.
-function loadNets(buf) {
+function readNets(buf) {
   const v = new DataView(buf);
   if (v.getUint32(0) !== 0x43584631) throw new Error("not CXF1");
   const n = v.getUint32(4, true), about = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n)));
   const raw = new Int8Array(buf, 8 + n);
-  for (const net of Object.values(about)) for (const l of net.layers) {
+  for (const net of Object.values(about)) for (const l of net.layers || []) {
     // each output's own scale
-    const size = l.i * l.k * l.k, w = new Float32Array(l.o * size);
+    const size = l.i * l.k * (l.kw || l.k), w = new Float32Array(l.o * size);
     for (let o = 0; o < l.o; o++) for (let i = 0; i < size; i++) w[o * size + i] = raw[l.at + o * size + i] * l.scale[o];
     l.w = w;
   }
-  nets = about;
+  return about;
+}
+function loadNets(buf) {
+  nets = readNets(buf);
   if (nets.look) focus();
 }
-// x: {c, w, h, v: channel after channel}
+// x: {c, w, h, v: channel after channel}. A layer looks at k x k and moves by s;
+// kw, sw and pw are for ones that go another way across, and p for no edge
 function conv(x, l) {
-  const pad = l.k >> 1, w = Math.floor((x.w + 2 * pad - l.k) / l.s) + 1, h = Math.floor((x.h + 2 * pad - l.k) / l.s) + 1, out = new Float32Array(l.o * w * h);
+  const {k, s, kw = k, sw = s, p: pad = k >> 1, pw = kw >> 1} = l;
+  const w = Math.floor((x.w + 2 * pw - kw) / sw) + 1, h = Math.floor((x.h + 2 * pad - k) / s) + 1, out = new Float32Array(l.o * w * h);
   for (let o = 0, wi = 0; o < l.o; o++) {
     const to = o * w * h;
-    for (let c = 0; c < l.i; c++) for (let ky = 0; ky < l.k; ky++) for (let kx = 0; kx < l.k; kx++, wi++) {
+    for (let c = 0; c < l.i; c++) for (let ky = 0; ky < k; ky++) for (let kx = 0; kx < kw; kx++, wi++) {
       const f = l.w[wi];
       if (!f) continue;
-      const dy = ky - pad, dx = kx - pad, x0 = Math.max(0, Math.ceil(-dx / l.s)), x1 = Math.min(w - 1, Math.floor((x.w - 1 - dx) / l.s));
-      for (let y = Math.max(0, Math.ceil(-dy / l.s)); y < h && y * l.s + dy < x.h; y++) {
-        let p = c * x.w * x.h + (y * l.s + dy) * x.w + x0 * l.s + dx;
-        for (let q = to + y * w + x0, end = to + y * w + x1; q <= end; q++, p += l.s) out[q] += f * x.v[p];
+      const dy = ky - pad, dx = kx - pw, x0 = Math.max(0, Math.ceil(-dx / sw)), x1 = Math.min(w - 1, Math.floor((x.w - 1 - dx) / sw));
+      for (let y = Math.max(0, Math.ceil(-dy / s)); y < h && y * s + dy < x.h; y++) {
+        let p = c * x.w * x.h + (y * s + dy) * x.w + x0 * sw + dx;
+        for (let q = to + y * w + x0, end = to + y * w + x1; q <= end; q++, p += sw) out[q] += f * x.v[p];
       }
     }
     const b = l.b[o];
@@ -537,6 +546,67 @@ function finish(rgba, w, h, scale, what) {
   const q = at.map(([x, y]) => [x * scale, y * scale]);
   return {foil: what.foil ? foilOf(rgba, w, h, q) : null, first: what.first ? spotOf(nets.first, rgba, w, h, q) : null, ball: what.ball ? spotOf(nets.ball, rgba, w, h, q) : null};
 }
+
+/* ---- a graded card's label */
+// Three more networks, taught with 5,700 sellers' photos of slabs
+// (slabs/ in PokeSniper): "where" says whose label is above the card, if
+// there is one, and exactly where it is; "grade" reads the grade off it, and
+// "cert" its number. labels.bin is like finish.bin. Its "kinds" have, for each
+// company's label, where on it the grade and the number are.
+let labels = null;
+const normal = (v, least) => {
+  let m = 0, s = 0;
+  for (const p of v) m += p;
+  m /= v.length;
+  for (const p of v) s += (p - m) ** 2;
+  s = Math.sqrt(s / (v.length - 1)) + least;
+  return v.map(p => (p - m) / s);
+};
+function run(net, v, c) {
+  let x = {c, w: net.w, h: net.h, v};
+  for (const l of net.layers) x = conv(l.i > x.c ? {c: x.v.length, w: 1, h: 1, v: x.v} : x, l);
+  return x;
+}
+const likely = v => { const top = Math.max(...v), e = Array.from(v, x => Math.exp(x - top)), s = e.reduce((a, b) => a + b); return e.map(x => x / s); };
+// How many pixels wide the card has to be for its label's number to be
+// readable, and how sure of it to be: they print it in different sizes. With
+// sellers' photos it hadn't seen, that gave a number for 5 in 6, and 97 in 100
+// of those were right. TAG's is tiny and sideways, and too often came out wrong
+const CLEAR = {PSA: [0, .5], ACE: [0, .5], CGC: [330, .5], BGS: [450, .5], SGC: [450, .5]};
+// q: the card's corners in the picture. -> {co, how sure it is that it's
+// theirs, g: the grade, gs: how sure, cert, cs}, null when it's not a slab
+function readLabel(rgba, w, h, q) {
+  if (!labels) return null;
+  const {where, grade, cert, kinds, on, lens} = labels;
+  const o = run(where, normal(part(rgba, w, h, q, where.box, where.w, where.h, false), 8), 3).v;
+  const is = likely(o.slice(0, kinds.length)), k = is.indexOf(Math.max(...is)), kind = kinds[k];
+  if (!kind || is[k] < .8) return null;
+  // the label itself, straightened: its corners are off from where they'd be on most
+  const its = on.map(([u, v], i) => spotAt(q, u + o[kinds.length + 2 * i] / 10, v + o[kinds.length + 2 * i + 1] / 10));
+  const [[X0, Y0], , [X1, Y1]] = labels.rect, spot = ([x0, x1, y0, y1], up) => {
+    const at = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => spotAt(its, (x - X0) / (X1 - X0), (y - Y0) / (Y1 - Y0)));
+    return up ? [at[3], at[0], at[1], at[2]] : at;          // it's written upwards
+  };
+  const whole = [0, 0, 1, 1], out = {co: kind.co, sure: is[k], g: "", gs: 0, cert: "", cs: 0};
+  const a = run(grade, normal(part(rgba, w, h, spot(kind.grade), whole, grade.w, grade.h, false), 8), 3).v, n = labels.grades.length;
+  const p = likely(a.slice(0, n)), half = likely(a.slice(n));
+  for (const [i, g] of labels.grades.entries()) if (!labels.only[g] || labels.only[g].includes(kind.co)) for (const [j, s] of half.entries()) {
+    if (j && (!+g || +g > 9 || kind.co === "ACE" || (kind.co === "PSA" && g === "9"))) continue;
+    if (p[i] * s > out.gs) { out.gs = p[i] * s; out.g = g + (j ? ".5" : ""); }
+  }
+  if (!kind.cert || !CLEAR[kind.co]) return out;
+  const c = run(cert, normal(part(rgba, w, h, spot(kind.cert, kind.up), whole, cert.w, cert.h, true), 6), 1), many = c.c;
+  let sure = 1, last = many - 1;
+  for (let x = 0; x < c.w; x++) {
+    const p = likely(Array.from({length: many}, (_, i) => c.v[i * c.w + x])), i = p.indexOf(Math.max(...p));
+    if (i !== last || i === many - 1) sure = Math.min(sure, p[i]);
+    if (i !== last && i < many - 1) out.cert += labels.letters[i];
+    last = i;
+  }
+  const [wide, least] = CLEAR[kind.co], ok = sure > least && Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) >= wide && lens[kind.co].includes(out.cert.length) && /^\d+$/.test(out.cert);
+  if (ok) out.cs = sure; else out.cert = "";
+  return out;
+}
 if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage = e => {
   const m = e.data;
   try {
@@ -544,10 +614,12 @@ if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage
     else if (m.marks) loadMarks(m.marks);
     else if (m.nets) loadNets(m.nets);
     else if (m.signed) loadSigned(m.signed);
+    else if (m.labels) labels = readNets(m.labels);
+    else if (m.slab) postMessage({look: m.look, slab: readLabel(m.slab.rgba, m.slab.w, m.slab.h, m.slab.q)});
     else {
       const hits = look(m.rgba, m.w, m.h, m.boxes);
-      postMessage({look: m.look, hits, told: tell(hits, m.big, m.bw, m.bh, m.bw / m.w), signed: tellSigned(hits, m.big, m.bw, m.bh, m.bw / m.w), finish: finish(m.big, m.bw, m.bh, m.bw / m.w, m.finish)});
+      postMessage({look: m.look, hits, told: tell(hits, m.big, m.bw, m.bh, m.bw / m.w), signed: tellSigned(hits, m.big, m.bw, m.bh, m.bw / m.w), finish: finish(m.big, m.bw, m.bh, m.bw / m.w, m.finish), at: at && at.map(([x, y]) => [x / m.w, y / m.h])});
     }
   } catch (x) { postMessage({look: m.look, error: x.message}); }
 };
-else if (typeof module !== "undefined") module.exports = {loadSigned, whoSigned, tellSigned, yellowness, signed, load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node
+else if (typeof module !== "undefined") module.exports = {where: () => at, readLabel, loadLabels: b => { labels = readNets(b); }, loadSigned, whoSigned, tellSigned, yellowness, signed, load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node

@@ -628,13 +628,14 @@ const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight + ($("
 // on the Collection page the price is what your copies are worth, each in its
 // condition; ~ marks a price that isn't TCGplayer's market one
 const langOf = c => c.set.ww || "Japanese";
-function tile(c, sub, fin) {
+function tile(c, sub, fin, gr) {
   const mine = copiesHere(c), q = mine.length, col = CUR.kind === "col" && q;
   const est = c.k > 0 || (col && mine.some(x => copyPrice(c, x).est));
   const conds = col ? [...new Set(mine.map(x => x.gr ? gradeName(x.gr) : x.cond))].filter(k => k !== "NM") : [];
   const fins = col ? [...new Set(mine.map(x => finOf(c, x.fin)))].filter(Boolean).map(k => FIN[k][1]) : [];
   return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${esc(pic(c))}" alt="" loading="lazy" decoding="async">${stampOn(c, col ? (mine.every(x => x.fin === mine[0].fin) ? mine[0].fin : "") : fin)}
-      <span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span></div>
+      ${gr ? `<span class="graded">${esc(gradeName(gr))}</span><span class="own ${hasSlab(c, gr) ? "on" : ""}" aria-label="${hasSlab(c, gr) ? "You have this slab" : `Add ${esc(gradeName(gr))} to collection`}">${hasSlab(c, gr) ? ICON.check : ICON.plus}</span>`
+        : `<span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span>`}</div>
     <div class="nm">${esc(c.name)}</div>
     <div class="meta"><span>${esc([c.num, ...fins, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && (c.p != null || (col && worth(c, mine))) ? "~" : ""}${money(col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : finOf(c, fin) ? condPrice(c, "NM", undefined, fin).p : c.p)}</span></div>
     <div class="sub">${esc(c.x && CUR.kind !== "set" ? `${c.x.l.length > 1 ? c.set.ww : c.x.l[0]} · ${sub.replace(/ \([^)]*\)$/, "")}` : sub)}</div></button>`;
@@ -689,6 +690,8 @@ function readGrade(o) {
   if (!o || !GRADES[o.co]) return null;
   return {co: o.co, g: GRADES[o.co].includes(String(o.g)) ? String(o.g) : "", cert: String(o.cert || "").replace(/[^0-9A-Za-z-]/g, "").slice(0, 20), val: +o.val > 0 ? +o.val : null};
 }
+// is this slab in your collection? By its number, or its grade when there's none
+const hasSlab = (c, gr) => !!owned(c)?.copies.some(({gr: g}) => g?.co === gr.co && (g.cert && gr.cert ? g.cert === gr.cert : g.g === gr.g));
 const gradeName = gr => `${gr.co} ${gr.g || "graded"}`;
 // a grade the way PokeInvest writes it -> the way it's written here
 function gradeKey(co, g) {
@@ -748,7 +751,7 @@ function colPersist() {
   catch { toast("Couldn't save: this phone's storage for Cardex is full or turned off."); }
 }
 // a new copy, in the portfolio you have open
-const newCopy = (cond = "NM", fin = "") => ({paid: null, cond, fin, pf: COL.pf ? [COL.pf] : []});
+const newCopy = (cond = "NM", fin = "", gr = null) => ({paid: null, cond, fin, pf: COL.pf ? [COL.pf] : [], ...(readGrade(gr) && {gr: readGrade(gr)})});
 
 // what was paid, on the copies with a price
 function paidFor(c, copies) {
@@ -769,11 +772,11 @@ function setOwned(c, copies, typing) {
   loadConds([c]); loadSlabs(slabsOf(c));
 }
 const slabsOf = c => (owned(c)?.copies || []).filter(x => x.gr).map(x => ({c, x}));
-function addCard(c, cond, fin) {
+function addCard(c, cond, fin, gr) {
   const was = owned(c)?.copies || [];
   fin = finOf(c, fin);
-  setOwned(c, [...was, newCopy(cond, fin)]);
-  toast(`Added ${c.name}${fin ? `, ${FIN[fin][1].replace("Rev", "rev").replace("Reg", "reg").replace("Holo", "holo")}` : ""}${COL.pf ? ` to ${portfolio(COL.pf).name}` : ""}`, () => setOwned(c, was));
+  setOwned(c, [...was, newCopy(cond, fin, gr)]);
+  toast(`Added ${c.name}${gr ? `, ${gradeName(gr)}` : ""}${fin ? `, ${FIN[fin][1].replace("Rev", "rev").replace("Reg", "reg").replace("Holo", "holo")}` : ""}${COL.pf ? ` to ${portfolio(COL.pf).name}` : ""}`, () => setOwned(c, was));
   // ask the browser not to clear it when the phone runs low on space
   navigator.storage?.persist?.().catch(() => {});
 }
@@ -1279,7 +1282,7 @@ document.addEventListener("change", async e => {
 /* ---- in a card's close-up */
 function ownBox(c) {
   const e = owned(c);
-  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add to collection${COL.pf ? ` · ${esc(portfolio(COL.pf).name)}` : ""}</button>`;
+  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add ${sheetGr ? `${esc(gradeName(sheetGr))} ` : ""}to collection${COL.pf ? ` · ${esc(portfolio(COL.pf).name)}` : ""}</button>`;
   const many = e.copies.length > 1;
   const pick = (attr, i, all, on, none) => `<select ${attr}="${i}">${none ? `<option value="">${none}</option>` : ""}${all.map(g => `<option value="${g}" ${g === on ? "selected" : ""}>${g}</option>`).join("")}</select>`;
   const slab = (x, i) => `<div class="copyrow"><label class="paid"><span>Graded by</span>${pick("data-gr-co", i, Object.keys(GRADES), x.gr.co)}</label>
@@ -1291,6 +1294,7 @@ function ownBox(c) {
   return `<div class="ownbox">
       <div class="ownrow"><div class="qty"><button id="own-minus" aria-label="One fewer">−</button><b>${e.copies.length}</b><button id="own-plus" aria-label="One more">+</button></div>
         <span class="muted">In your collection</span></div>
+      ${sheetGr && !hasSlab(c, sheetGr) ? `<button class="btn primary wide" id="own-slab">${ICON.plus} Add this ${esc(gradeName(sheetGr))}</button>` : ""}
       ${e.copies.map((x, i) => `<div class="copy"><div class="copyrow">
         <label class="paid"><span>${many ? `Copy ${i + 1}` : "Condition"}</span><select data-copy-cond="${i}">${CONDS.map(([k, n]) => `<option value="${k}" ${!x.gr && x.cond === k ? "selected" : ""}>${n}</option>`).join("")}<option value="GR" ${x.gr ? "selected" : ""}>Graded slab</option></select></label>
         <label class="paid"><span>Paid</span><span class="field">$<input data-copy="${i}" inputmode="decimal" placeholder="0.00" value="${x.paid != null ? x.paid.toFixed(2) : ""}"></span></label>
@@ -1309,7 +1313,7 @@ function ownNote(c) {
 // with every card's, a few times a second, all on the phone. The best matches
 // line up below to open or add.
 const CAM = {worker: null, ready: null, stream: null, video: null, run: 0, look: 0, done: null, score: new Map(), idle: 0, still: false, opening: null,
-  fin: null, top: null, told: new Map(), signed: new Map(), all: "", again: null};           // its foil, the best match, which look-alike it is, whose signature's on it, show them all anyway, list a still picture's again
+  fin: null, top: null, told: new Map(), signed: new Map(), slab: null, all: "", again: null};           // its foil, the best match, which look-alike it is, whose signature's on it, what its label says, show them all anyway, list a still picture's again
 function scanner() {
   if (CAM.ready) return CAM.ready;
   return CAM.ready = (async () => {
@@ -1331,6 +1335,7 @@ function scanner() {
     if (got.error) throw new Error(got.error);
     // reading foil isn't needed to scan, so it goes on without if it can't be had
     try { const r = await fetch("finish.bin"), nets = r.ok && await r.arrayBuffer(); if (nets) CAM.worker.postMessage({nets}, [nets]); } catch {}
+    try { const r = await fetch("labels.bin"), labels = r.ok && await r.arrayBuffer(); if (labels) CAM.worker.postMessage({labels}, [labels]); } catch {}
     // nor are the World Championships signatures, and they're bigger, so nothing waits for them
     fetch("signed.bin").then(r => r.ok && r.arrayBuffer()).then(b => b && CAM.worker?.postMessage({signed: b}, [b])).catch(() => {});
   })().catch(e => { CAM.ready = null; CAM.worker?.terminate(); CAM.worker = null; STAMPS.clear(); throw e; });
@@ -1372,10 +1377,15 @@ async function getStamps(n) {
 // what scan.js makes of a picture (or a video) inside a box: {hits: [[card id,
 // how alike]...], told: [[card, one that looks the same, over 0 if it's that]...]}
 const LOOK = [192, 269], SHARP = 3;
-const lookCanvas = document.createElement("canvas"), sharpCanvas = document.createElement("canvas");
+const lookCanvas = document.createElement("canvas"), sharpCanvas = document.createElement("canvas"), labelCanvas = document.createElement("canvas");
+const drawn = (cv, w, h) => { cv.width = w; cv.height = h; const c = cv.getContext("2d", {willReadFrequently: true}); c.imageSmoothingQuality = "high"; return c; };
+async function askWorker(m, moved) {
+  const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, ...m}, moved); });
+  if (got.error) throw new Error(got.error);
+  return got;
+}
 async function lookIn(img, x, y, w, h, finish = null) {
   const [w0, h0] = LOOK, W = w0 * SHARP, H = h0 * SHARP;
-  const drawn = (cv, w, h) => { cv.width = w; cv.height = h; const c = cv.getContext("2d", {willReadFrequently: true}); c.imageSmoothingQuality = "high"; return c; };
   const ctx = drawn(sharpCanvas, W, H);
   // only the part that's there: Safari draws nothing for a box that's partly outside
   const iw = img.videoWidth || img.width, ih = img.videoHeight || img.height;
@@ -1387,9 +1397,48 @@ async function lookIn(img, x, y, w, h, finish = null) {
   const {data} = small.getImageData(0, 0, w0, h0);
   // where the card should be, in case its edges can't be made out
   const boxes = [.8, .9, 1].map(s => { const bw = w0 / 1.5 * s, bh = h0 / 1.5 * s; return [(w0 - bw) / 2, (h0 - bh) / 2, bw, bh]; });
-  const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, rgba: data, w: w0, h: h0, boxes, big, bw: W, bh: H, finish}, [data.buffer, big.buffer]); });
-  if (got.error) throw new Error(got.error);
-  return got;
+  return askWorker({rgba: data, w: w0, h: h0, boxes, big, bw: W, bh: H, finish}, [data.buffer, big.buffer]);
+}
+
+/* ---- a graded card's label */
+// It's above the card, so it's mostly outside of lookIn()'s box, and small:
+// it's cut from the picture itself, as sharp as that is. at: the card's
+// corners, in the picture's own pixels. -> what scan.js reads there: see
+// readLabel(); null when there's no label
+async function labelIn(img, at) {
+  const [a, b, c, d] = at, spot = (u, v) => [0, 1].map(i => a[i] * (1 - u) * (1 - v) + b[i] * u * (1 - v) + c[i] * u * v + d[i] * (1 - u) * v);
+  const all = [[-.35, -.72], [1.35, -.72], [1.35, .06], [-.35, .06]].map(p => spot(...p)), side = i => all.map(p => p[i]);
+  const x = Math.min(...side(0)), y = Math.min(...side(1)), w = Math.max(...side(0)) - x, h = Math.max(...side(1)) - y;
+  const k = Math.min(1, 504 / Math.hypot(b[0] - a[0], b[1] - a[1])), W = Math.round(w * k), H = Math.round(h * k);
+  const l = Math.max(0, x), t = Math.max(0, y), r = Math.min(img.videoWidth || img.naturalWidth || img.width, x + w), z = Math.min(img.videoHeight || img.naturalHeight || img.height, y + h);
+  if (!(W > 40 && H > 20 && W * H < 4e6) || r <= l || z <= t) return null;
+  const ctx = drawn(labelCanvas, W, H);
+  ctx.drawImage(img, l, t, r - l, z - t, (l - x) * k, (t - y) * k, (r - l) * k, (z - t) * k);
+  const {data} = ctx.getImageData(0, 0, W, H);
+  return (await askWorker({slab: {rgba: data, w: W, h: H, q: at.map(([p, q]) => [(p - x) * k, (q - y) * k])}}, [data.buffer])).slab;
+}
+// what the looks so far come to: {co, g, cert}, g and cert empty when they
+// can't be made out, or null when it isn't a slab. got: labelIn()'s answer,
+// undefined when it wasn't looked for this time. of: the card's name
+function sawLabel(got, asked, of) {
+  if (asked) CAM.slab = null;
+  if (got === null && CAM.slab && ++CAM.slab.miss > 2) CAM.slab = null;
+  if (got) {
+    const now = CAM.slab ||= {of, n: 0, miss: 0, co: new Map(), g: new Map(), cert: new Map()};
+    now.n++; now.miss = 0;
+    // each look moves it a third of the way
+    const vote = (m, k, v) => { const by = asked ? 1 : .34; for (const [x, y] of m) m.set(x, y * (1 - by)); if (k) m.set(k, (m.get(k) || 0) + by * v); };
+    vote(now.co, got.co, got.sure); vote(now.g, got.g && `${got.co}|${got.g}`, got.gs);
+    if (got.cert) now.cert.set(got.cert, (now.cert.get(got.cert) || 0) + 1);
+  }
+  const now = CAM.slab, most = m => [...m].sort((a, b) => b[1] - a[1])[0] || ["", 0];
+  if (!now) return null;
+  const [co, sure] = most(now.co), [g, gs] = most(now.g), [cert, times] = most(now.cert);
+  if (sure < .55 || now.n < (asked ? 1 : 2)) return null;
+  const its = g.startsWith(co + "|") && gs > .5 ? g.slice(co.length + 1) : "";
+  if (!its && !asked && now.n < 5) return null;
+  // its number has to be read the same twice, and more than any other
+  return {co, g: its, cert: times >= (asked ? 1 : 2) && ![...now.cert].some(([k, n]) => k !== cert && n * 2 > times) ? cert : ""};
 }
 
 /* ---- regular, reverse holo, a ball pattern or 1st Edition */
@@ -1530,7 +1579,7 @@ function viewScan() {
     <input type="file" id="take" accept="image/*" capture="environment" class="hidden"><input type="file" id="photo" accept="image/*" class="hidden"></div>`;
   setZoom(camZoom);
   CAM.score.clear();
-  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = null; CAM.told.clear(); CAM.signed.clear();
+  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = CAM.slab = CAM.gr = null; CAM.told.clear(); CAM.signed.clear();
   $("#takephoto").onclick = () => $("#take").click();
   $("#usephoto").onclick = () => $("#photo").click();
   $("#take").onchange = $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
@@ -1544,8 +1593,8 @@ function viewScan() {
     const b = e.target.closest("[data-hit]");
     if (!b) return;
     const c = D.cards[+b.dataset.hit];
-    if (e.target.closest(".own") && !owned(c)) { addCard(c, "NM", CAM.fins?.get(c.id)); b.querySelector(".own").outerHTML = `<span class="own on">${ICON.check}</span>`; }
-    else openCard(c, CAM.fins?.get(c.id));
+    if (e.target.closest(".own") && !(CAM.gr ? hasSlab(c, CAM.gr) : owned(c))) { addCard(c, "NM", CAM.fins?.get(c.id), CAM.gr); b.querySelector(".own").outerHTML = `<span class="own on">${ICON.check}</span>`; }
+    else openCard(c, CAM.fins?.get(c.id), CAM.gr);
   };
   startCamera();
 }
@@ -1566,8 +1615,10 @@ async function startCamera() {
   while (here()) {
     if (video.videoWidth && !sheetCard && !document.hidden) {
       const top = CAM.fin?.n > 6 && CAM.look % 3 ? null : CAM.top;        // it's slower, so less once it's known
-      const got = await lookIn(video, ...framed(video), asksFor(top)).catch(() => null);
-      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}, got.signed); }
+      const box = framed(video), got = await lookIn(video, ...box, asksFor(top)).catch(() => null);
+      let slab;
+      if (here() && got?.at && got.hits[0]?.[1] > .6 && (CAM.look % 2 || !CAM.slab || CAM.slab.n < 6)) slab = await labelIn(video, got.at.map(([u, v]) => [box[0] + u * box[2], box[1] + v * box[3]])).catch(() => undefined);
+      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}, got.signed, slab); }
     }
     await new Promise(ok => setTimeout(ok, 120));
   }
@@ -1614,10 +1665,10 @@ function signedOnes(who, seen, hidden) {
 // the matches, and what isn't a card doesn't settle on one. In tests with real
 // photos nearly everything over .66 is right. asked: show the best there are
 const SURE = .66, TOLD = 2;
-function sawCards(hits, asked, told = [], finish = null, signed = []) {
+function sawCards(hits, asked, told = [], finish = null, signed = [], slab) {
   const now = new Map(hits);
   if (asked) CAM.score.clear();
-  if (asked || !hits.length) { CAM.told.clear(); CAM.signed.clear(); CAM.top = null; }
+  if (asked || !hits.length) { CAM.told.clear(); CAM.signed.clear(); CAM.top = CAM.slab = null; }
   // which of two that look the same: it takes a few looks that agree, or one that's sure
   for (const [a, b, v] of told) {
     const k = `${a}-${b}`, was = CAM.told.get(k), to = Math.max(-5, Math.min(5, v));
@@ -1662,26 +1713,32 @@ function sawCards(hits, asked, told = [], finish = null, signed = []) {
   const finHere = c => is && c === is.c && c.fin ? is.fin || (both(c) ? "" : c.fin[0][0]) : "";
   CAM.fins = new Map(is && is.c.fin ? [[is.c.id, is.fin]] : []);
   const top = best[0]?.[1] || 0, sure = top > SURE, show = sure || (asked && top > .4);
-  $("#foundmsg").textContent = sure ? (top > .8 ? "Found it" : "Looks like one of these") : !asked ? "Hold it 10 inches away" : show ? "Not sure. Best guesses:" : "Couldn't find a card in that one";
+  // another card, or none: the last one's label doesn't count any more
+  const of = show && it ? plainName(it) : "";
+  if (CAM.slab && CAM.slab.of !== of) CAM.slab = null;
+  const gr = CAM.gr = of ? sawLabel(slab, asked, of) : null;
+  $("#foundmsg").textContent = sure ? (top > .8 ? "Found it" : "Looks like one of these") + (gr ? gr.g ? `: ${gradeName(gr)}` : `, graded by ${gr.co}` : "") : !asked ? "Hold it 10 inches away" : show ? "Not sure. Best guesses:" : "Couldn't find a card in that one";
   $("#frame").classList.toggle("on", sure);
   if (sure) while (best.at(-1)[1] < top - .2) best.pop();   // nothing that's clearly not it
   const more = CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length;
-  const ids = show ? best.map(([id]) => id + finHere(D.byId.get(id))).join() + "+" + more : "", box = $("#hits");
+  const ids = show ? best.map(([id]) => id + finHere(D.byId.get(id))).join() + "+" + more + (gr ? `+${gr.co} ${gr.g} ${gr.cert}` : "") : "", box = $("#hits");
   if (box.dataset.ids === ids) return;
   box.dataset.ids = ids;
   box.scrollLeft = 0;
-  box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); const f = finHere(c); return tile(c, c.v || (f ? FIN[f][1] : c.set.name), f).replace("data-i=", "data-hit="); }).join("") + (more ? `<button class="alike" data-alike="${esc(name)}">Not it? Show ${more} look-alike${more > 1 ? "s" : ""}</button>` : "") : "";
+  box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); const f = finHere(c); return tile(c, c.v || (f ? FIN[f][1] : c.set.name), f, gr).replace("data-i=", "data-hit="); }).join("") + (more ? `<button class="alike" data-alike="${esc(name)}">Not it? Show ${more} look-alike${more > 1 ? "s" : ""}</button>` : "") : "";
 }
 const again = `<button class="btn" data-cam>Scan another</button>`;
 // the shutter: keep what's in the frame now and give the best guesses for it
 async function snap() {
   const video = CAM.video;
   if (!video?.videoWidth || !$("#cammsg").classList.contains("hidden")) return;
-  const [x, y, w, h] = framed(video), cv = document.createElement("canvas"), k = Math.min(1, 900 / h);
+  const [x, y, w, h] = framed(video), all = document.createElement("canvas"), cv = document.createElement("canvas"), k = Math.min(1, 900 / h);
   cv.width = Math.round(w * k); cv.height = Math.round(h * k);
   const l = Math.max(0, x), t = Math.max(0, y), r = Math.min(video.videoWidth, x + w), b = Math.min(video.videoHeight, y + h);
   cv.getContext("2d").drawImage(video, l, t, r - l, b - t, (l - x) * k, (t - y) * k, (r - l) * k, (b - t) * k);
-  await scanPicture(cv, cv, [1, .8, 1.25]);
+  all.width = video.videoWidth; all.height = video.videoHeight;
+  all.getContext("2d").drawImage(video, 0, 0);
+  await scanPicture(cv, cv, [1, .8, 1.25], all, x, y, k);
 }
 async function scanPhoto(file) {
   CAM.still = true;
@@ -1694,16 +1751,17 @@ async function scanPhoto(file) {
   const cv = document.createElement("canvas"), k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
   cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
   cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-  await scanPicture(cv, img, [1.5, 1.2, 1, .8, .62]);
+  await scanPicture(cv, img, [1.5, 1.2, 1, .8, .62], img, 0, 0, k);
   URL.revokeObjectURL(url);
 }
 // a still picture: the card's somewhere near the middle, any size, so it's
-// looked at from closer and farther
-async function scanPicture(cv, shown, sizes) {
+// looked at from closer and farther. full: the picture cv was made from, at k
+// its size and from (x0, y0) on
+async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
   CAM.still = true;
   stopCamera();
   const run = CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
-  let told = [], signed = [], finish = null, most = 0;
+  let told = [], signed = [], finish = null, most = 0, at = null, slab = null;
   try {
     camMsg(`<div class="spin"></div><span>Looking…</span>`);
     await scanner();
@@ -1718,12 +1776,14 @@ async function scanPicture(cv, shown, sizes) {
       const first = got.hits[0]?.[1] > most ? D.byId.get(got.hits[0][0]) : null, ask = asksFor(first);
       if (need || ask) got = await look(ask);
       for (const [id, v] of got.hits) all.set(id, Math.max(v, all.get(id) || 0));
-      if (got.hits[0]?.[1] > most) { most = got.hits[0][1]; told = got.told; signed = got.signed; finish = ask && {c: first, ...got.finish}; }      // from where it's seen best
+      if (got.hits[0]?.[1] > most) { most = got.hits[0][1]; told = got.told; signed = got.signed; finish = ask && {c: first, ...got.finish}; at = got.at?.map(([u, v]) => [x0 + ((cv.width - w) / 2 + u * w) / k, y0 + ((cv.height - h) / 2 + v * h) / k]); }      // from where it's seen best
       if (!here()) return;
     }
+    if (at && most > .5) slab = await labelIn(full, at).catch(() => null);
+    if (!here()) return;
     camMsg(again);
     $("#cammsg").prepend(shown);
-    CAM.again = () => sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true, told, finish, signed);
+    CAM.again = () => sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true, told, finish, signed, slab);
     CAM.again();
   } catch (e) { if (here()) camMsg(`<span>Couldn't look at that one: ${esc(e.message)}.</span>${again}`); }
 }
@@ -1735,12 +1795,12 @@ document.addEventListener("visibilitychange", () => {
 
 /* ================================================================ close-up */
 const sheet = $("#sheet");
-let sheetCard = null, sheetCond = "NM", sheetFin = "";
+let sheetCard = null, sheetCond = "NM", sheetFin = "", sheetGr = null;
 
-// fin: the version to show it as, from the camera
-let openFin = "";
-function openCard(c, fin = "") {
-  openFin = fin;
+// fin: the version to show it as, and gr: the grade on its label, from the camera
+let openFin = "", openGr = null;
+function openCard(c, fin = "", gr = null) {
+  openFin = fin; openGr = gr;
   sheetPushed = true;
   location.hash = `${CUR.path}?c=${c.id}`;
 }
@@ -1760,7 +1820,7 @@ function syncSheet(id) {
     return;
   }
   if (sheetCard === c) return;
-  sheetCard = c; sheetCond = "NM"; sheetFin = finOf(c, openFin); openFin = "";
+  sheetCard = c; sheetCond = "NM"; sheetFin = finOf(c, openFin); sheetGr = openGr; openFin = ""; openGr = null;
   sheet.classList.remove("hidden");
   document.body.classList.add("locked");
   drawSheet(c);
@@ -1916,10 +1976,10 @@ function condTable(c, p) {
 sheet.addEventListener("click", e => {
   const c = sheetCard, have = c && owned(c);
   const pick = e.target.closest("[data-cond]");
-  if (pick) { sheetCond = pick.dataset.cond; return drawPicked(c); }
+  if (pick) { sheetCond = pick.dataset.cond; if (sheetGr) { sheetGr = null; $("#ownbox").innerHTML = ownBox(c); } return drawPicked(c); }
   const ver = e.target.closest("[data-fin]");
   if (ver) { sheetFin = ver.dataset.fin; return drawPicked(c); }
-  if (e.target.closest("#own-add")) return addCard(c, sheetCond, sheetFin);
+  if (e.target.closest("#own-add, #own-slab")) return addCard(c, sheetCond, sheetFin, sheetGr);
   if (e.target.closest("#own-plus")) return setOwned(c, [...have.copies, newCopy(sheetCond, sheetFin)]);
   const pf = e.target.closest("[data-copy-pf]");
   if (pf) {
