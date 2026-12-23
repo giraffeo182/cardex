@@ -1123,7 +1123,7 @@ const flatNote = ({flat: n, none, slabs}, of) => (slabs ? ` ${slabs === 1 ? "You
 
 const OFFER = 80;                            // a card show offer, % of market
 const valueOf = pf => COL.data.cards.reduce((t, e) => { const c = D.byKey.get(e.key); return c ? t + worth(c, copiesIn(e, pf)) : t; }, 0);
-const SEL = {on: false, ids: new Set()};     // picking cards to put in a portfolio
+const SEL = {on: false, ids: new Set()};     // picking cards to put in a portfolio or remove
 function viewCol() {
   const pf = COL.pf, here = portfolio(pf);
   const items = COL.data.cards.map(e => ({e, c: D.byKey.get(e.key), copies: copiesIn(e, pf)})).filter(x => x.copies.length);
@@ -1201,8 +1201,9 @@ function drawSelBar() {
   if (!SEL.on || CUR.kind !== "col") return;
   const n = SEL.ids.size, bar = document.createElement("div");
   bar.id = "selbar"; bar.className = "selbar";
-  bar.innerHTML = `<b>${n ? `Put ${plural(n, "card")} in…` : "Tap the cards to put in a portfolio"}</b>${n ? `<div class="chips">${COL.data.portfolios.filter(p => p.id !== COL.pf).map(p =>
-    `<button class="chip" data-sel-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-sel-pf="+">+ New portfolio</button>${COL.pf ? `<button class="chip" data-sel-out>Take out of ${esc(portfolio(COL.pf).name)}</button>` : ""}</div>` : ""}`;
+  bar.innerHTML = `<b>${n ? `Put ${plural(n, "card")} in…` : "Tap the cards to move or remove"}</b>${n ? `<div class="chips">${COL.data.portfolios.filter(p => p.id !== COL.pf).map(p =>
+    `<button class="chip" data-sel-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-sel-pf="+">+ New portfolio</button>${COL.pf ? `<button class="chip" data-sel-out>Take out of ${esc(portfolio(COL.pf).name)}</button>` : ""}</div>
+    <button class="btn remove" data-sel-remove>Remove ${plural(n, "card")} from your collection</button>` : ""}`;
   document.body.append(bar);
 }
 function endSelect() { SEL.on = false; SEL.ids.clear(); $("#selbar")?.remove(); }
@@ -1237,6 +1238,15 @@ document.addEventListener("click", e => {
     return openPortfolio(null);
   }
   if (hit("[data-select]")) { if (SEL.on) endSelect(); else SEL.on = true; return rerender(); }
+  if (hit("[data-sel-remove]")) {
+    // in a portfolio, only the copies that are in it
+    const was = COL.data.cards, cards = [...SEL.ids].map(i => D.cards[i]).filter(owned), gone = new Set(cards.flatMap(copiesHere));
+    if (!gone.size || !confirm(`Remove ${plural(cards.length, "card")}${gone.size > cards.length ? ` (${gone.size} copies)` : ""} from your collection?`)) return;
+    const put = list => { COL.data.cards = list; colIndex(); colPersist(); rerender(); };
+    endSelect();
+    put(was.map(e => ({...e, copies: e.copies.filter(x => !gone.has(x))})).filter(e => e.copies.length));
+    return toast(`Removed ${plural(cards.length, "card")}`, () => put(was));
+  }
   const to = hit("[data-sel-pf]"), out = hit("[data-sel-out]");
   if (to || out) {
     const id = out ? COL.pf : to.dataset.selPf === "+" ? newPortfolio() : to.dataset.selPf;
@@ -1299,12 +1309,12 @@ function ownBox(c) {
   const pfs = (x, i) => `<div class="chips small pfpick">${COL.data.portfolios.map(p => `<button class="chip opt ${x.pf.includes(p.id) ? "on" : ""}" data-copy-pf="${i}" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-copy-pf="${i}" data-id="+">+ Portfolio</button></div>`;
   return `<div class="ownbox">
       <div class="ownrow"><div class="qty"><button id="own-minus" aria-label="One fewer">−</button><b>${e.copies.length}</b><button id="own-plus" aria-label="One more">+</button></div>
-        <span class="muted">In your collection${!sheetGr && !e.copies.some(x => !x.gr && x.cond === sheetCond) ? `. + adds a ${condName(sheetCond)} one` : ""}</span></div>
+        <span class="muted">${sheetGr || e.copies.some(x => !x.gr && x.cond === sheetCond) ? "In your collection" : `+ adds ${sheetCond}`}</span><button class="btn remove" id="own-remove">${many ? "Remove all" : "Remove"}</button></div>
       ${sheetGr && !hasSlab(c, sheetGr) ? `<button class="btn primary wide" id="own-slab">${ICON.plus} Add this ${esc(gradeName(sheetGr))}</button>` : ""}
       ${e.copies.map((x, i) => `<div class="copy"><div class="paid"><span>${many ? `Copy ${i + 1}` : "Your copy"}: ${x.gr ? "Graded slab" : condName(x.cond)}</span>${condPicks(`data-copy="${i}" data-copy-cond`, x.gr ? "GR" : x.cond, [["GR", "Graded slab"]])}</div>
         <div class="copyrow">
         <label class="paid"><span>Paid</span><span class="field">$<input data-copy="${i}" inputmode="decimal" placeholder="0.00" value="${x.paid != null ? x.paid.toFixed(2) : ""}"></span></label>
-        ${many ? `<button class="copyx" data-copy-del="${i}" aria-label="Take out copy ${i + 1}">${ICON.x}</button>` : ""}</div>
+        ${many ? `<button class="copyx" data-copy-del="${i}" aria-label="Remove copy ${i + 1}">${ICON.x}</button>` : ""}</div>
         ${x.gr ? slab(x, i) : ""}${c.fin ? `<div class="copyrow"><label class="paid"><span>Version</span><select data-copy-fin="${i}">${c.fin.map(([k], n) => `<option value="${n ? k : ""}" ${finOf(c, x.fin) === (n ? k : "") ? "selected" : ""}>${FIN[k][1]}</option>`).join("")}</select></label></div>` : ""}${pfs(x, i)}</div>`).join("")}
       ${e.copies.some(x => x.gr) && !c.x && !store.get("slabKey", "") ? keyForm() : ""}
       <div class="note" id="own-note">${ownNote(c)}</div></div>`;
@@ -2020,11 +2030,16 @@ sheet.addEventListener("click", e => {
     return setOwned(c, have.copies.map((x, j) => j !== +pf.dataset.copyPf ? x
       : {...x, pf: x.pf.includes(id) && pf.dataset.id !== "+" ? x.pf.filter(y => y !== id) : [...new Set([...x.pf, id])]}));
   }
+  if (e.target.closest("#own-remove")) {
+    const was = have.copies;
+    setOwned(c, []);
+    return toast(`Removed ${c.name}${was.length > 1 ? `, all ${was.length} copies` : ""}`, () => setOwned(c, was));
+  }
   const x = e.target.closest("[data-copy-del]");
   if (x || e.target.closest("#own-minus")) {
     const was = have.copies, i = x ? +x.dataset.copyDel : was.length - 1, gone = was[i];
     setOwned(c, was.filter((_, j) => j !== i));
-    toast(was.length === 1 ? `Took out ${c.name}` : `Took out copy ${i + 1}${gone.paid != null ? ` (${money(gone.paid)})` : ""}`, () => setOwned(c, was));
+    toast(was.length === 1 ? `Removed ${c.name}` : `Removed copy ${i + 1}${gone.paid != null ? ` (${money(gone.paid)})` : ""}`, () => setOwned(c, was));
     return;
   }
   if (e.target.closest("#sx")) return closeCard();
