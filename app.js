@@ -1394,6 +1394,7 @@ function scanner() {
     if (got.error) throw new Error(got.error);
     // reading foil isn't needed to scan, so it goes on without if it can't be had
     try { const r = await fetch("finish.bin"), nets = r.ok && await r.arrayBuffer(); if (nets) CAM.worker.postMessage({nets}, [nets]); } catch {}
+    try { const r = await fetch("more.bin"), more = r.ok && await r.arrayBuffer(); if (more) CAM.worker.postMessage({more}, [more]); } catch {}
     try { const r = await fetch("words.bin"), words = r.ok && await r.arrayBuffer(); if (words) CAM.worker.postMessage({reader: words}, [words]); } catch {}
     try { const r = await fetch("labels.bin"), labels = r.ok && await r.arrayBuffer(); if (labels) CAM.worker.postMessage({labels}, [labels]); } catch {}
     // nor are the World Championships signatures, and they're bigger, so nothing waits for them
@@ -1541,7 +1542,9 @@ function inJapanese(hits) {
   return [...out].sort((a, b) => b[1] - a[1]);
 }
 // how well each of these cards' numbers fits the one along the bottom: [[card id, how well]...]
-async function numbersIn(img, at, hits) {
+// (not a sideways card's: it's somewhere else on those)
+async function numbersIn(img, at, hits, sideways) {
+  if (sideways) return [];
   const top = hits[0]?.[1] || 0, own = hits.filter(([, s]) => s > top - .12).map(([id]) => D.byId.get(id)).filter(c => c && !c.set.jp);
   const cards = [...inJapanese(hits).slice(0, 40).map(([id]) => D.byId.get(id)), ...own].filter(c => /^\d+\/\d+$/.test(c.num));
   if (new Set(cards.map(c => c.num)).size < 2) return [];
@@ -1568,7 +1571,9 @@ function sawNumbers(got, asked) {
 // it's cut from the picture itself, as sharp as that is. at: the card's
 // corners, in the picture's own pixels. -> what scan.js reads there: see
 // readLabel(); null when there's no label
-async function labelIn(img, at) {
+// A sideways card is turned in its slab, and at goes by the card itself.
+async function labelIn(img, at, sideways) {
+  if (sideways > 1) at = at.map((_, i) => at[(i + (sideways === 2 ? 1 : 3)) % 4]);
   const slab = cutOut(img, at, [-.35, -.72, 1.35, .06], 504);
   return slab && (await askWorker({slab}, [slab.rgba.buffer])).slab;
 }
@@ -1802,11 +1807,11 @@ async function startCamera() {
       let slab, tongue = null, nums = [];
       if (here() && got?.at && got.hits[0]?.[1] > .6) {
         const at = got.at.map(([u, v]) => [box[0] + u * box[2], box[1] + v * box[3]]);
-        if (CAM.look % 2 || !CAM.slab || CAM.slab.n < 6) slab = await labelIn(video, at).catch(() => undefined);
+        if (CAM.look % 2 || !CAM.slab || CAM.slab.n < 6) slab = await labelIn(video, at, got.sideways).catch(() => undefined);
         // (once that's known it's only looked at now and then: it may be another copy)
         if (here() && (!(CAM.tongue?.n > 5) || CAM.turn++ % 3 === 0)) tongue = await tongueIn(video, at).catch(() => null);
         const says = tongue || CAM.tongue?.v;
-        if (here() && says && says[0] < Math.log(.9)) nums = await numbersIn(video, at, got.hits).catch(() => []);
+        if (here() && says && says[0] < Math.log(.9)) nums = await numbersIn(video, at, got.hits, got.sideways).catch(() => []);
       }
       if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}, got.signed, slab, tongue, nums); }
     }
@@ -2068,7 +2073,7 @@ async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
   CAM.still = true;
   stopCamera();
   const run = CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
-  let told = [], signed = [], finish = null, most = 0, at = null, slab = null, closest = null;
+  let told = [], signed = [], finish = null, most = 0, at = null, slab = null, closest = null, sideways = 0;
   try {
     camMsg(`<div class="spin"></div><span>Looking…</span>`);
     await scanner();
@@ -2083,16 +2088,16 @@ async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
       const first = got.hits[0]?.[1] > most ? D.byId.get(got.hits[0][0]) : null, ask = asksFor(first);
       if (need || ask) got = await look(ask);
       for (const [id, v] of got.hits) all.set(id, Math.max(v, all.get(id) || 0));
-      if (got.hits[0]?.[1] > most) { closest = look; most = got.hits[0][1]; told = got.told; signed = got.signed; finish = ask && {c: first, ...got.finish}; at = got.at?.map(([u, v]) => [x0 + ((cv.width - w) / 2 + u * w) / k, y0 + ((cv.height - h) / 2 + v * h) / k]); }      // from where it's seen best
+      if (got.hits[0]?.[1] > most) { closest = look; most = got.hits[0][1]; told = got.told; signed = got.signed; sideways = got.sideways; finish = ask && {c: first, ...got.finish}; at = got.at?.map(([u, v]) => [x0 + ((cv.width - w) / 2 + u * w) / k, y0 + ((cv.height - h) / 2 + v * h) / k]); }      // from where it's seen best
       if (!here()) return;
     }
     let tongue = null, nums = [];
     if (at && most > .5) {
-      slab = await labelIn(full, at).catch(() => null);
+      slab = await labelIn(full, at, sideways).catch(() => null);
       tongue = await tongueIn(full, at).catch(() => null);
       if (tongue && tongue[0] < Math.log(.9)) {
         const its = [...all].sort((a, b) => b[1] - a[1]);
-        nums = await numbersIn(full, at, its).catch(() => []);
+        nums = await numbersIn(full, at, its, sideways).catch(() => []);
         sawNumbers(nums, true);
         const c = sawTongue(tongue, true)?.[0] === "Japanese" && D.byId.get(byNumber(its)[0]?.[0]), ask = asksFor(c);
         if (ask && here()) finish = {c, ...(await closest(ask).catch(() => null))?.finish};

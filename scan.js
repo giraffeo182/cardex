@@ -17,7 +17,10 @@
  *      finish: {foil: how much it's like each kind, first: over 0 for a 1st
  *      Edition stamp, ball: over 0 for Master Balls, under 0 for Poke
  *      Balls}, for what was asked. at: the card's corners, as shares of the
- *      picture's width and height.
+ *      picture's width and height. sideways, when it's a BREAK card or half a
+ *      LEGEND: 1 when it lies the right way up, 2 with its top on the left, 3 on
+ *      the right. at goes by the card itself, not by how it's held.
+ *      {more: more.bin's} after that, look_train.py's: more to know some cards by.
  *      {twins: twins.bin's} any time, twins_index.py's. Then twins is true when
  *      it's an old card that shares its picture with others, and which one it
  *      is takes {look, num: {rgba, w, h, q}}, the card's bottom right as sharp as
@@ -30,6 +33,7 @@
 const GX = 10, GY = 14, CELL = 5, DIMS = GX * GY;
 let nets = null;                                      // finish.bin's: see loadNets()
 let ids = null, table = null, long = DIMS, lens = null;       // long: how many numbers a card is compared by
+let kind = null, upright = 0;                         // each row's (see loadMore()), and how many come before the ones for cards lying on their side
 
 function load(buf) {
   const view = new DataView(buf);
@@ -38,6 +42,7 @@ function load(buf) {
   ids = new Uint32Array(buf.slice(8, 8 + 4 * n));
   table = new Float32Array(n * DIMS);
   long = DIMS;
+  kind = new Uint8Array(upright = n);
   for (let i = 0; i < n; i++) {
     let s = 0;
     for (let k = i * DIMS; k < (i + 1) * DIMS; k++) s += raw[k] * raw[k];
@@ -46,6 +51,28 @@ function load(buf) {
   }
   if (nets?.look) focus();
   return n;
+}
+// more.bin (more_index.py): "CXA1", how many, then for each more to know a card
+// by its product (uint32), kind and 140 numbers. Kinds: 0, how it looks in photos,
+// when that isn't much like its picture; and BREAK cards and LEGEND halves, which
+// are sideways: 1 the right way up, 2 with its top on the left, 3 on the right.
+// Those are instead of its row in scan2.bin. The 1s come last.
+const FLAT = 1;
+function loadMore(buf) {
+  const view = new DataView(buf);
+  if (view.getUint32(0) !== 0x43584131) throw new Error("not CXA1");
+  const more = view.getUint32(4, true), had = ids.length, n = had + more, t = new Float32Array(n * long), all = new Uint32Array(n), k = new Uint8Array(n), side = new Set();
+  t.set(table); all.set(ids); k.set(kind);
+  for (let i = had, o = 8; i < n; i++, o += 5 + DIMS) {
+    const v = Float32Array.from(new Int8Array(buf, o + 5, DIMS)), l = 1 / Math.sqrt(v.reduce((s, x) => s + x * x, 0) || 1);
+    all[i] = view.getUint32(o, true); k[i] = view.getUint8(o + 4);
+    if (long === DIMS) for (let j = 0; j < DIMS; j++) t[i * DIMS + j] = v[j] * l;
+    else focused(v, 0, t, i * long);
+    if (k[i]) side.add(all[i]);
+  }
+  for (let i = 0; i < had; i++) if (side.has(all[i])) t.fill(0, i * long, (i + 1) * long);
+  ids = all; table = t; kind = k;
+  upright = k.indexOf(FLAT) < 0 ? n : k.indexOf(FLAT);
 }
 // finish.bin's "look" turns those 140 numbers into 96 that foil and glare
 // change less, learned from sellers' photos next to the cards' own pictures
@@ -103,8 +130,8 @@ function edges(rgba, w, h) {
 // hi, looking only where any card in the frame would be; for the level ones the
 // picture's read sideways
 const LEAN = 11, STEP = .022;
-function lines(g, w, h, flip, lo, hi, keep) {
-  const across = flip ? h : w, along = flip ? w : h, mid = along / 2, from = Math.round(along * .3), to = Math.round(along * .7), all = [];
+function lines(g, w, h, flip, lo, hi, keep, reach = .2) {
+  const across = flip ? h : w, along = flip ? w : h, mid = along / 2, from = Math.round(along * (.5 - reach)), to = Math.round(along * (.5 + reach)), all = [];
   for (let l = -LEAN; l <= LEAN; l++) for (let at = lo; at < hi; at++) {
     let s = 0;
     for (let t = from; t < to; t += 2) {
@@ -121,10 +148,15 @@ function lines(g, w, h, flip, lo, hi, keep) {
   }
   return out;
 }
-function quads(rgba, w, h, keep) {
+// [the upright ones, the ones on their side]
+function quads(rgba, w, h, keep, side = 0) {
   const {gx, gy} = edges(rgba, w, h), K = 12;
-  const L = lines(gx, w, h, false, 2, Math.round(w * .46), K), R = lines(gx, w, h, false, Math.round(w * .54), w - 2, K);
   const T = lines(gy, w, h, true, 2, Math.round(h * .46), K), B = lines(gy, w, h, true, Math.round(h * .54), h - 2, K);
+  // one on its side is only about a third as tall as the picture
+  const sides = reach => [lines(gx, w, h, false, 2, Math.round(w * .46), K, reach), lines(gx, w, h, false, Math.round(w * .54), w - 2, K, reach)];
+  return [shapes(gx, gy, w, h, ...sides(.2), T, B, RATIO, keep), side ? shapes(gx, gy, w, h, ...sides(.11), T, B, 1 / RATIO, side) : []];
+}
+function shapes(gx, gy, w, h, L, R, T, B, RATIO, keep) {
   const cross = (v, z) => {                                 // where an upright and a level line meet
     const a = v[1], p = v[2] * STEP, b = z[1], q = z[2] * STEP, y = (b + q * (a - p * h / 2 - w / 2)) / (1 - p * q);
     return [a + p * (y - h / 2), y];
@@ -195,10 +227,11 @@ function feature(pic) {
   for (let i = 0; i < DIMS; i++) v[i] *= n;
   return long === DIMS ? v : focused(v, 0, new Float32Array(long), 0);
 }
-// the closest cards to any of these, best first: [[row, how alike, which q]...]
-function compare(qs, keep) {
+// the closest cards to any of these, best first: [[row, how alike, which q]...].
+// From the `flat`th on they're of something on its side
+function compare(qs, keep, flat) {
   const best = new Float32Array(ids.length).fill(-1), by = new Uint8Array(ids.length);
-  for (let n = 0; n < qs.length; n++) for (let i = 0, k = 0, q = qs[n]; i < best.length; i++) {
+  for (let n = 0; n < qs.length; n++) for (let i = n < flat ? 0 : upright, k = i * long, to = n < flat ? upright : ids.length, q = qs[n]; i < to; i++) {
     let s = 0;
     for (let j = 0; j < long; j += 4, k += 4) s += q[j] * table[k] + q[j + 1] * table[k + 1] + q[j + 2] * table[k + 2] + q[j + 3] * table[k + 3];
     if (s > best[i]) { best[i] = s; by[i] = n; }
@@ -212,10 +245,12 @@ function nudged(q, a, b, dx, dy) {
   return [at(-a + dx, -b + dy), at(1 + a + dx, -b + dy), at(1 + a + dx, 1 + b + dy), at(-a + dx, 1 + b + dy)];
 }
 const NEAR = 120, TRIES = 3;
-let at = null;                                        // where the last look found the card
+let at = null, sideways = 0;                          // where the last look found the card, and its kind
 function look(rgba, w, h, boxes) {
-  const places = [...quads(rgba, w, h, 12), ...boxes.map(boxed)], see = q => feature(straighten(rgba, w, h, q));
-  const first = compare(places.map(see), NEAR);
+  const see = q => feature(straighten(rgba, w, h, q)), any = upright < ids.length, [up, side] = quads(rgba, w, h, 12, any ? 8 : 0);
+  const places = [...up, ...boxes.map(boxed)], flat = places.length;
+  if (any) places.push(...side, ...[.66, .8, .95].map(s => boxed([w * (1 - s) / 2, (h - w * s * RATIO) / 2, w * s, w * s * RATIO])));
+  const first = compare(places.map(see), NEAR, flat);
   // then the corners of the likeliest places are fitted better, against the
   // cards that came closest
   const score = new Map(first.map(([i, s]) => [i, s])), spots = [...new Set(first.map(f => f[2]))].slice(0, TRIES);
@@ -227,6 +262,7 @@ function look(rgba, w, h, boxes) {
       for (const [a, b, x, y] of [[0, 0, 0, 0], [1, 0, 0, 0], [-1, 0, 0, 0], [0, 1, 0, 0], [0, -1, 0, 0], [1, 1, 0, 0], [-1, -1, 0, 0], [0, 0, 1, 0], [0, 0, -1, 0], [0, 0, 0, 1], [0, 0, 0, -1]]) {
         const p = nudged(q, a * step, b * step, x * step, y * step), v = see(p);
         for (const [i, s] of score) {
+          if (i >= upright !== spot >= flat) continue;
           let t = 0;
           for (let j = 0, k = i * long; j < long; j++, k++) t += v[j] * table[k];
           if (t > s) score.set(i, t);
@@ -237,7 +273,11 @@ function look(rgba, w, h, boxes) {
     }
     if (top > most) { most = top; at = q; }
   }
-  return [...score].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([i, s]) => [ids[i], likeness(s)]);
+  const best = [...score].sort((a, b) => b[1] - a[1]), seen = new Set();
+  // the corners from the card's own top left on, however it's held
+  sideways = kind[best[0][0]];
+  if (sideways > FLAT) at = sideways === 2 ? [at[3], at[0], at[1], at[2]] : [at[1], at[2], at[3], at[0]];
+  return best.filter(([i]) => !seen.has(ids[i]) && seen.add(ids[i])).slice(0, 40).map(([i, s]) => [ids[i], likeness(s)]);
 }
 
 /* ---- which of the ones that look alike */
@@ -782,6 +822,7 @@ if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage
     if (m.load) postMessage({ready: load(m.load)});
     else if (m.marks) loadMarks(m.marks);
     else if (m.nets) loadNets(m.nets);
+    else if (m.more) loadMore(m.more);
     else if (m.signed) loadSigned(m.signed);
     else if (m.twins) loadTwins(m.twins);
     else if (m.labels) labels = readNets(m.labels);
@@ -792,8 +833,10 @@ if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage
     else if (m.slab) postMessage({look: m.look, slab: readLabel(m.slab.rgba, m.slab.w, m.slab.h, m.slab.q)});
     else {
       const hits = look(m.rgba, m.w, m.h, m.boxes);
+      // what the rest go by is where things are on an upright card
+      if (sideways) return postMessage({look: m.look, hits, sideways, told: [], signed: [], finish: null, at: at.map(([x, y]) => [x / m.w, y / m.h])});
       postMessage({look: m.look, hits, twins: askTwins(hits, m.big, m.bw, m.bh, m.bw / m.w), told: [...tell(hits, m.big, m.bw, m.bh, m.bw / m.w).filter(([a, b]) => !twins.has(a) || twins.get(a).group !== twins.get(b)?.group)], signed: tellSigned(hits, m.big, m.bw, m.bh, m.bw / m.w), finish: finish(m.big, m.bw, m.bh, m.bw / m.w, m.finish), at: at && at.map(([x, y]) => [x / m.w, y / m.h])});
     }
   } catch (x) { postMessage({look: m.look, error: x.message}); }
 };
-else if (typeof module !== "undefined") module.exports = {tongueOf, numberFits, loadWords: b => { words = readNets(b); }, loadTwins, askTwins, tellTwins, likeNumber, twins, groups, where: () => at, readLabel, loadLabels: b => { labels = readNets(b); }, loadSigned, whoSigned, tellSigned, yellowness, signed, load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node
+else if (typeof module !== "undefined") module.exports = {tongueOf, numberFits, loadWords: b => { words = readNets(b); }, loadTwins, askTwins, tellTwins, likeNumber, twins, groups, where: () => at, readLabel, loadLabels: b => { labels = readNets(b); }, loadSigned, whoSigned, tellSigned, yellowness, signed, load, loadMore, sideways: () => sideways, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node

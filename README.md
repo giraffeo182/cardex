@@ -7,7 +7,8 @@ Add it to your home screen (Share → Add to Home Screen on iPhone, or Install a
 - `index.html`: the page and its styles
 - `app.js`: everything it does
 - `scan.js`: recognizes a card in a camera picture
-- `finish.bin`: what `scan.js` learned from photos: finding a card despite foil and glare, and three small neural networks for reverse holos, ball patterns and 1st Editions (`finish_train.py` in PokeSniper makes it)
+- `finish.bin`: what `scan.js` learned from photos: finding a card despite foil and glare, and three small neural networks for reverse holos, ball patterns and 1st Editions (`finish_train.py` and `look_train.py` in PokeSniper make it)
+- `more.bin`: more to know some cards by than their picture: BREAK and LEGEND cards, which are sideways, and pale foil cards, by what they look like in photos (`look_train.py` in PokeSniper makes it)
 - `labels.bin`: three more, that read a graded card's label: whose it is, the grade and the cert number (`slabs/` in PokeSniper makes it)
 - `twins.bin`: the number, set symbol and background of old cards that share a picture, to tell them apart (`twins_index.py` in PokeSniper makes it)
 - `words.bin`: two more, that tell a Japanese card from an English one and read the number along the bottom (`words_train.py` in PokeSniper makes it)
