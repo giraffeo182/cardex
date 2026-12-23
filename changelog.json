@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.3.0",
+      "date": "2026-12-23",
+      "title": "The camera can tell stamped cards",
+      "notes": [
+        "Scan now looks for the stamp, so a Pokémon Center promo shows only the stamped card and a plain one only the plain card. It does the same for Staff, prerelease and other stamps.",
+        "If it can't tell, from glare or blur, it still shows both. If it picked the wrong one, tap Not it? to see its look-alikes.",
+        "The version's name (like Pokemon Center Exclusive) is under the card instead of the set.",
+        "Foils that only show in the right light, like Cosmos Holo and Poké Ball patterns, still come up together with the plain card."
+      ]
+    },
+    {
       "version": "2.2.0",
       "date": "2026-12-23",
       "title": "The camera, redone",

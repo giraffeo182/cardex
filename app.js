@@ -981,7 +981,8 @@ function ownNote(c) {
 // Point the camera at a card: scan.js finds it in the picture and compares it
 // with every card's, a few times a second, all on the phone. The best matches
 // line up below to open or add.
-const CAM = {worker: null, ready: null, stream: null, video: null, run: 0, look: 0, done: null, score: new Map(), idle: 0, still: false, opening: null};
+const CAM = {worker: null, ready: null, stream: null, video: null, run: 0, look: 0, done: null, score: new Map(), idle: 0, still: false, opening: null,
+  told: new Map(), all: "", again: null};           // which look-alike it is, show them all anyway, list a still picture's again
 function scanner() {
   if (CAM.ready) return CAM.ready;
   return CAM.ready = (async () => {
@@ -1001,27 +1002,63 @@ function scanner() {
     CAM.worker.onerror = () => CAM.done?.({error: "the scanner stopped"});
     const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({load: buf}, [buf]); });
     if (got.error) throw new Error(got.error);
-  })().catch(e => { CAM.ready = null; CAM.worker?.terminate(); CAM.worker = null; throw e; });
+  })().catch(e => { CAM.ready = null; CAM.worker?.terminate(); CAM.worker = null; STAMPS.clear(); throw e; });
 }
-// what scan.js makes of a picture (or a video) inside a box: [[card id, how alike]...]
-const LOOK = [192, 269];
-const lookCanvas = document.createElement("canvas");
+// Cards that look the same but for a stamp are told apart by the spot it's at
+// (stamp_index.py in PokeSniper). There are 64 files of those, by the plain
+// card's id; the ones for what's in view are fetched when they're needed.
+const STAMPS = new Map();
+const plainName = c => c.name.replace(/\s*[([].*?[)\]]/g, "").trim().toLowerCase();
+function stampsFor(hits) {
+  const files = new Set(), top = hits[0]?.[1] || 0;
+  if (top < .5) return null;
+  const near = hits.slice(0, 12).filter(([id, s]) => s > top - .2 && D.byId.has(id)).map(([id]) => D.byId.get(id));
+  for (const c of near) {
+    const alike = [...near, ...D.bySet[c.set.i].filter(x => x.num === c.num)].filter(x => x !== c && plainName(x) === plainName(c));
+    if (alike.length) for (const x of [c, ...alike]) files.add(x.id % 64);
+  }
+  const wait = [...files].map(n => {
+    if (!STAMPS.has(n)) STAMPS.set(n, getStamps(n).then(() => STAMPS.set(n, null), () => setTimeout(() => STAMPS.delete(n), 15e3)));    // no signal: tried again in a bit
+    return STAMPS.get(n);
+  }).filter(Boolean);
+  return wait.length ? Promise.all(wait) : null;
+}
+async function getStamps(n) {
+  const url = `${DATA}stamps/${n}.bin`, cache = await openCache();
+  let buf;
+  try {
+    const r = await fetch(url, {cache: "no-cache"});
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    buf = await r.arrayBuffer();
+    cache?.put(url, new Response(buf.slice(0))).catch(() => {});
+  } catch (e) {
+    const saved = await cache?.match(url);
+    if (!saved) throw e;
+    buf = await saved.arrayBuffer();
+  }
+  CAM.worker.postMessage({marks: buf}, [buf]);
+}
+// what scan.js makes of a picture (or a video) inside a box: {hits: [[card id,
+// how alike]...], told: [[card, one that looks the same, over 0 if it's that]...]}
+const LOOK = [192, 269], SHARP = 3;
+const lookCanvas = document.createElement("canvas"), sharpCanvas = document.createElement("canvas");
 async function lookIn(img, x, y, w, h) {
-  const [W, H] = LOOK, cv = lookCanvas;
-  cv.width = W; cv.height = H;
-  const ctx = cv.getContext("2d", {willReadFrequently: true});
-  ctx.imageSmoothingQuality = "high";
+  const [w0, h0] = LOOK, W = w0 * SHARP, H = h0 * SHARP;
+  const drawn = (cv, w, h) => { cv.width = w; cv.height = h; const c = cv.getContext("2d", {willReadFrequently: true}); c.imageSmoothingQuality = "high"; return c; };
+  const ctx = drawn(sharpCanvas, W, H);
   // only the part that's there: Safari draws nothing for a box that's partly outside
   const iw = img.videoWidth || img.width, ih = img.videoHeight || img.height;
   const l = Math.max(0, x), t = Math.max(0, y), r = Math.min(iw, x + w), b = Math.min(ih, y + h);
-  if (r <= l || b <= t) return [];
+  if (r <= l || b <= t) return {hits: [], told: []};
   ctx.drawImage(img, l, t, r - l, b - t, (l - x) / w * W, (t - y) / h * H, (r - l) / w * W, (b - t) / h * H);
-  const {data} = ctx.getImageData(0, 0, W, H);
+  const {data: big} = ctx.getImageData(0, 0, W, H), small = drawn(lookCanvas, w0, h0);
+  small.drawImage(sharpCanvas, 0, 0, w0, h0);
+  const {data} = small.getImageData(0, 0, w0, h0);
   // where the card should be, in case its edges can't be made out
-  const boxes = [.8, .9, 1].map(s => { const bw = W / 1.5 * s, bh = H / 1.5 * s; return [(W - bw) / 2, (H - bh) / 2, bw, bh]; });
-  const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, rgba: data, w: W, h: H, boxes}, [data.buffer]); });
+  const boxes = [.8, .9, 1].map(s => { const bw = w0 / 1.5 * s, bh = h0 / 1.5 * s; return [(w0 - bw) / 2, (h0 - bh) / 2, bw, bh]; });
+  const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, rgba: data, w: w0, h: h0, boxes, big, bw: W, bh: H}, [data.buffer, big.buffer]); });
   if (got.error) throw new Error(got.error);
-  return got.hits;
+  return got;
 }
 
 /* ---- the camera */
@@ -1107,7 +1144,7 @@ function viewScan() {
     <input type="file" id="take" accept="image/*" capture="environment" class="hidden"><input type="file" id="photo" accept="image/*" class="hidden"></div>`;
   setZoom(camZoom);
   CAM.score.clear();
-  CAM.still = false;
+  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.told.clear();
   $("#takephoto").onclick = () => $("#take").click();
   $("#usephoto").onclick = () => $("#photo").click();
   $("#take").onchange = $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
@@ -1117,6 +1154,7 @@ function viewScan() {
     else if (e.target.closest("#shutter")) snap();
   };
   $("#hits").onclick = e => {
+    if (e.target.closest("[data-alike]")) { CAM.all = e.target.closest("[data-alike]").dataset.alike; CAM.again?.(); return; }
     const b = e.target.closest("[data-hit]");
     if (!b) return;
     const c = D.cards[+b.dataset.hit];
@@ -1141,8 +1179,8 @@ async function startCamera() {
   camMsg("");
   while (here()) {
     if (video.videoWidth && !sheetCard && !document.hidden) {
-      const hits = await lookIn(video, ...framed(video)).catch(() => null);
-      if (here() && hits) sawCards(hits);
+      const got = await lookIn(video, ...framed(video)).catch(() => null);
+      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told); }
     }
     await new Promise(ok => setTimeout(ok, 120));
   }
@@ -1150,24 +1188,39 @@ async function startCamera() {
 // each look moves the scores part of the way, so one bad one doesn't shuffle
 // the matches, and what isn't a card doesn't settle on one. In tests with real
 // photos nearly everything over .66 is right. asked: show the best there are
-const SURE = .66;
-function sawCards(hits, asked) {
+const SURE = .66, TOLD = 2;
+function sawCards(hits, asked, told = []) {
   const now = new Map(hits);
   if (asked) CAM.score.clear();
+  if (asked || !hits.length) CAM.told.clear();
+  // which of two that look the same: it takes a few looks that agree, or one that's sure
+  for (const [a, b, v] of told) {
+    const k = `${a}-${b}`, was = CAM.told.get(k), to = Math.max(-5, Math.min(5, v));
+    CAM.told.set(k, [a, b, asked ? to : was ? was[2] * .7 + to * .3 : to * .6]);
+  }
   for (const [id, s] of CAM.score) { const v = s * .6 + (now.get(id) || .4) * .4; if (v < .5) CAM.score.delete(id); else CAM.score.set(id, v); }
   for (const [id, s] of now) if (!CAM.score.has(id)) CAM.score.set(id, asked ? s : s * .85);
   // of cards that look the same, the plain one before its variants and reprints
   const order = ([id, s]) => { const c = D.byId.get(id); return s - (c.v ? .006 : 0) - (c.of >= 0 ? .006 : 0) - (c.ntl ? .01 : 0); };
-  const best = [...CAM.score].filter(([id]) => D.byId.has(id)).sort((a, b) => order(b) - order(a)).slice(0, 8);
+  const seen = new Map([...CAM.score].filter(([id]) => D.byId.has(id))), out = new Map();
+  for (const [a, b, v] of CAM.told.values()) if (Math.abs(v) > TOLD) out.set(v > 0 ? a : b, v > 0 ? b : a);
+  for (const [lost, won] of out) if (seen.has(lost) && !seen.has(won) && !out.has(won) && D.byId.has(won)) seen.set(won, seen.get(lost));
+  // only when the one it lost to is there itself
+  const hidden = [...out].filter(([lost, won]) => seen.has(lost) && seen.has(won) && !out.has(won)).map(([lost]) => lost);
+  const first = [...seen].sort((a, b) => b[1] - a[1])[0], name = first && plainName(D.byId.get(first[0]));
+  if (CAM.all && CAM.all !== name) CAM.all = "";                  // another card now
+  if (!CAM.all) for (const id of hidden) seen.delete(id);
+  const best = [...seen].sort((a, b) => order(b) - order(a)).slice(0, 8);
   const top = best[0]?.[1] || 0, sure = top > SURE, show = sure || (asked && top > .4);
   $("#foundmsg").textContent = sure ? (top > .8 ? "Found it" : "Looks like one of these") : !asked ? "Hold it 10 inches away" : show ? "Not sure. Best guesses:" : "Couldn't find a card in that one";
   $("#frame").classList.toggle("on", sure);
   if (sure) while (best.at(-1)[1] < top - .2) best.pop();   // nothing that's clearly not it
-  const ids = show ? best.map(([id]) => id).join() : "", box = $("#hits");
+  const more = CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length;
+  const ids = show ? best.map(([id]) => id).join() + "+" + more : "", box = $("#hits");
   if (box.dataset.ids === ids) return;
   box.dataset.ids = ids;
   box.scrollLeft = 0;
-  box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); return tile(c, c.set.name).replace("data-i=", "data-hit="); }).join("") : "";
+  box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); return tile(c, c.v || c.set.name).replace("data-i=", "data-hit="); }).join("") + (more ? `<button class="alike" data-alike="${esc(name)}">Not it? Show ${more} look-alike${more > 1 ? "s" : ""}</button>` : "") : "";
 }
 const again = `<button class="btn" data-cam>Scan another</button>`;
 // the shutter: keep what's in the frame now and give the best guesses for it
@@ -1200,21 +1253,29 @@ async function scanPicture(cv, shown, sizes) {
   CAM.still = true;
   stopCamera();
   const run = CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
+  let told = [], most = 0;
   try {
     camMsg(`<div class="spin"></div><span>Looking…</span>`);
     await scanner();
+    CAM.all = "";
     const all = new Map(), side = Math.min(cv.width, cv.height * LOOK[0] / LOOK[1]);
     for (const s of sizes) {
       const w = side * s, h = w * LOOK[1] / LOOK[0];
-      for (const [id, v] of await lookIn(cv, (cv.width - w) / 2, (cv.height - h) / 2, w, h)) all.set(id, Math.max(v, all.get(id) || 0));
+      const look = () => lookIn(cv, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+      let got = await look();
+      const need = here() && (got.hits[0]?.[1] || 0) > most && stampsFor(got.hits);
+      if (need) { await need; got = await look(); }
+      for (const [id, v] of got.hits) all.set(id, Math.max(v, all.get(id) || 0));
+      if (got.hits[0]?.[1] > most) { most = got.hits[0][1]; told = got.told; }      // from where it's seen best
       if (!here()) return;
     }
     camMsg(again);
     $("#cammsg").prepend(shown);
-    sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true);
+    CAM.again = () => sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true, told);
+    CAM.again();
   } catch (e) { if (here()) camMsg(`<span>Couldn't look at that one: ${esc(e.message)}.</span>${again}`); }
 }
-document.addEventListener("click", e => { if (e.target.closest("[data-cam]")) { CAM.still = false; CAM.score.clear(); sawCards([]); startCamera(); } });
+document.addEventListener("click", e => { if (e.target.closest("[data-cam]")) { CAM.still = false; CAM.all = ""; CAM.again = null; CAM.score.clear(); sawCards([]); startCamera(); } });
 document.addEventListener("visibilitychange", () => {
   if (CUR.kind !== "scan" || CAM.still) return;         // a picture's being looked at: the camera waits
   if (document.hidden) stopCamera(); else startCamera();
