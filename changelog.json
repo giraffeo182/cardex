@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.9.0",
+      "date": "2026-12-23",
+      "title": "Graded slabs",
+      "notes": [
+        "A copy can now be a graded slab. On a card you have, change its condition to Graded slab, then pick who graded it and the grade. PSA, CGC, BGS, TAG, SGC and ACE are in.",
+        "Its value is what slabs in that grade have really sold for, from PokeInvest, with how many sold, the lowest and highest, and the last sale. When only a few have sold, it says it's a rough guess.",
+        "You need a free PokeInvest key for that. There's a link on the slab, and a box to paste it in. The key stays on this phone and isn't in your backups.",
+        "Your own value for a slab always wins. Without a price or your own value, it's counted at about what the card is worth ungraded.",
+        "You can save the cert number too, and check PSA's and CGC's with a tap."
+      ]
+    },
+    {
       "version": "2.8.0",
       "date": "2026-12-23",
       "title": "World Championships cards by their signature",

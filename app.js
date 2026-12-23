@@ -630,13 +630,13 @@ const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight + ($("
 const langOf = c => c.set.ww || "Japanese";
 function tile(c, sub, fin) {
   const mine = copiesHere(c), q = mine.length, col = CUR.kind === "col" && q;
-  const est = c.k > 0 || (col && mine.some(x => condPrice(c, x.cond, undefined, x.fin).est));
-  const conds = col ? [...new Set(mine.map(x => x.cond))].filter(k => k !== "NM") : [];
+  const est = c.k > 0 || (col && mine.some(x => copyPrice(c, x).est));
+  const conds = col ? [...new Set(mine.map(x => x.gr ? gradeName(x.gr) : x.cond))].filter(k => k !== "NM") : [];
   const fins = col ? [...new Set(mine.map(x => finOf(c, x.fin)))].filter(Boolean).map(k => FIN[k][1]) : [];
   return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${esc(pic(c))}" alt="" loading="lazy" decoding="async">${stampOn(c, col ? (mine.every(x => x.fin === mine[0].fin) ? mine[0].fin : "") : fin)}
       <span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span></div>
     <div class="nm">${esc(c.name)}</div>
-    <div class="meta"><span>${esc([c.num, ...fins, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && c.p != null ? "~" : ""}${money(col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : finOf(c, fin) ? condPrice(c, "NM", undefined, fin).p : c.p)}</span></div>
+    <div class="meta"><span>${esc([c.num, ...fins, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && (c.p != null || (col && worth(c, mine))) ? "~" : ""}${money(col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : finOf(c, fin) ? condPrice(c, "NM", undefined, fin).p : c.p)}</span></div>
     <div class="sub">${esc(c.x && CUR.kind !== "set" ? `${c.x.l.length > 1 ? c.set.ww : c.x.l[0]} · ${sub.replace(/ \([^)]*\)$/, "")}` : sub)}</div></button>`;
 }
 const PAGE = 60;
@@ -668,21 +668,46 @@ function stickyShadow() {
 
 /* ================================================================ collection */
 // Kept on this phone only: {"v": 2, "cards": [{"key", "copies": [{"paid",
-// "cond", "fin", "pf"}]}], "portfolios": [{"id", "name"}], "prices": {key: price}},
+// "cond", "fin", "pf", "gr"}]}], "portfolios": [{"id", "name"}], "prices": {key: price}},
 // cards newest first. Each copy of a card is its own: what it cost (null when
 // not entered), its condition, its version (a letter of FIN, "" for the card's
-// usual one), and the portfolios it's in. A copy can be in
+// usual one), the portfolios it's in, and its grade if it's a slab. A copy can be in
 // any number of portfolios and still counts once in the whole collection.
 // prices: your own price for a card TCGplayer has none for.
 const MAX_COPIES = 999;                      // of one card
 const CONDS = [["NM", "Near Mint"], ["LP", "Lightly Played"], ["MP", "Moderately Played"], ["HP", "Heavily Played"], ["DMG", "Damaged"]];
 const isCond = k => CONDS.some(([c]) => c === k);
+/* ---- graded copies (slabs) */
+// A copy with gr: {"co": "PSA", "g": "9", "cert": "", "val": null} is graded:
+// the company, the grade ("" until picked), the number on its label, and your
+// own value for it. Its condition doesn't count then.
+const HALVES = ["9", "8.5", "8", "7.5", "7", "6.5", "6", "5.5", "5", "4.5", "4", "3.5", "3", "2.5", "2", "1.5", "1"];
+const GRADES = {PSA: ["10", ...HALVES], CGC: ["Pristine 10", "10", "9.5", ...HALVES], BGS: ["Black Label", "10", "9.5", ...HALVES],
+  TAG: ["Pristine 10", "10", "9.5", ...HALVES], SGC: ["Pristine 10", "10", "9.5", ...HALVES], ACE: ["10", ...HALVES.filter(g => !g.includes("."))]};
+for (const k in GRADES) GRADES[k].push("Authentic");
+function readGrade(o) {
+  if (!o || !GRADES[o.co]) return null;
+  return {co: o.co, g: GRADES[o.co].includes(String(o.g)) ? String(o.g) : "", cert: String(o.cert || "").replace(/[^0-9A-Za-z-]/g, "").slice(0, 20), val: +o.val > 0 ? +o.val : null};
+}
+const gradeName = gr => `${gr.co} ${gr.g || "graded"}`;
+// a grade the way PokeInvest writes it -> the way it's written here
+function gradeKey(co, g) {
+  const s = String(g).toLowerCase(), n = s.match(/\d+(\.\d+)?/);
+  if (s.includes("black")) return "Black Label";
+  if (s.includes("pristine") && co !== "BGS") return "Pristine 10";    // Beckett's 10 is its Pristine
+  return s.includes("auth") ? "Authentic" : n ? String(+n[0]) : String(g);
+}
+// the condition a card in this grade would be in, for a slab with no price
+const gradeCond = g => { const n = parseFloat(g.replace(/[^0-9.]/g, "")); return g === "Authentic" ? "HP" : !(n < 8) ? "NM" : n >= 6 ? "LP" : n >= 4 ? "MP" : n >= 2 ? "HP" : "DMG"; };
+const condOf = x => x.gr ? gradeCond(x.gr.g) : x.cond;
+const CERT = {PSA: n => `https://www.psacard.com/cert/${n}`, CGC: n => `https://www.cgccards.com/certlookup/${n}/`};
+
 // a saved copy; before 2.0 it was only what it cost, and before 1.4 a card
 // had one price for all of them
 function readCopy(v) {
   const o = v && typeof v === "object" ? v : {paid: v};
   return {paid: o.paid == null || o.paid === "" || !(+o.paid >= 0) ? null : +o.paid, cond: isCond(o.cond) ? o.cond : "NM", fin: FIN[o.fin] ? String(o.fin) : "",
-          pf: Array.isArray(o.pf) ? [...new Set(o.pf.map(String))] : []};
+          pf: Array.isArray(o.pf) ? [...new Set(o.pf.map(String))] : [], ...(readGrade(o.gr) && {gr: readGrade(o.gr)})};
 }
 function readEntry(e) {
   return {key: String(e.key), copies: Array.isArray(e.copies) && e.copies.length ? e.copies.slice(0, MAX_COPIES).map(readCopy)
@@ -741,8 +766,9 @@ function setOwned(c, copies, typing) {
   } else if (!e) COL.data.cards.unshift({key: c.key, copies: copies.slice(0, MAX_COPIES)});
   else e.copies = copies.slice(0, MAX_COPIES);
   colIndex(); colPersist(); colChanged([c], typing);
-  loadConds([c]);
+  loadConds([c]); loadSlabs(slabsOf(c));
 }
+const slabsOf = c => (owned(c)?.copies || []).filter(x => x.gr).map(x => ({c, x}));
 function addCard(c, cond, fin) {
   const was = owned(c)?.copies || [];
   fin = finOf(c, fin);
@@ -765,7 +791,10 @@ function colChanged(cards, typing) {
   if (sheetCard) {
     // nor while a price is being typed
     const boxes = $("#ownbox").querySelectorAll("[data-copy]"), e = owned(sheetCard);
-    if (e && boxes.length === e.copies.length && (typing || document.activeElement?.matches("#ownbox [data-copy]"))) $("#own-note").innerHTML = ownNote(sheetCard);
+    if (e && boxes.length === e.copies.length && (typing || document.activeElement?.matches("#ownbox input"))) {
+      $("#own-note").innerHTML = ownNote(sheetCard);
+      for (const n of $("#ownbox").querySelectorAll("[data-slab-note]")) if (e.copies[n.dataset.slabNote].gr) n.innerHTML = slabNote(sheetCard, e.copies[n.dataset.slabNote]);
+    }
     else $("#ownbox").innerHTML = ownBox(sheetCard);
   }
   if (CUR.kind === "col") { clearTimeout(colRedraw); colRedraw = setTimeout(rerender, sheetCard ? 0 : 250); }
@@ -794,15 +823,150 @@ function condPrice(c, code, row, fin) {
   const known = CONDS.map(([k], i) => ({k, far: Math.abs(i - at), p: row?.[k]?.[0] ?? (k === "NM" ? c.p : null)})).filter(x => x.p != null).sort((a, b) => a.far - b.far)[0];
   return known ? {p: Math.max(.01, Math.round(known.p * SHARE[code] / SHARE[known.k] * 100) / 100), est: true} : {p: null, est: false};
 }
-const worth = (c, copies) => copies.reduce((t, x) => t + (condPrice(c, x.cond, undefined, x.fin).p || 0), 0);
+const worth = (c, copies) => copies.reduce((t, x) => t + (copyPrice(c, x).p || 0), 0);
 // the condition prices the collection needs: only for copies that aren't Near
 // Mint, whose price is the card's own
 async function loadConds(cards) {
-  const need = cards.filter(c => !CV.has(c.id) && owned(c)?.copies.some(x => x.cond !== "NM"));
+  const need = cards.filter(c => !CV.has(c.id) && owned(c)?.copies.some(x => condOf(x) !== "NM"));
   if (!need.length) return;
   await Promise.all(need.map(condFor));
   colChanged(cards);
 }
+
+// What slabs sell for, from PokeInvest (pokeinvest.io/developers): the middle
+// of a grade's latest sales. It's asked from this phone with your own free key,
+// 1,000 lookups a month, one for a card in every grade. The key and the prices
+// stay on this phone, and aren't in a backup file.
+// SL.got: "<card id>|<version>" -> {at, url, pi: its id there, no: why there's no price, g: {"PSA 9": [price, sales, days, lowest, highest, last day, last price, only the last one]}}
+const SL = {got: store.get("slabs", {}), busy: false, err: store.get("slabErr", null), queue: new Set()};
+const slabKey = (c, fin) => `${c.id}|${finOf(c, fin) || c.fin?.[0][0] || ""}`;
+const slabRow = (c, x) => SL.got[slabKey(c, x.fin)]?.g[`${x.gr.co} ${x.gr.g}`] || null;
+// {p, est}: what a copy is worth. A slab: your own value, or what they sell
+// for, or till there's a price what the card is worth ungraded
+function copyPrice(c, x) {
+  if (!x.gr) return condPrice(c, x.cond, undefined, x.fin);
+  if (x.gr.val) return {p: x.gr.val, est: false, slab: "own"};
+  const s = slabRow(c, x);
+  return s ? {p: s[0], est: !!s[7], slab: "sold"} : {p: condPrice(c, gradeCond(x.gr.g), undefined, x.fin).p, est: true, slab: null};
+}
+const allSlabs = () => COL.data.cards.flatMap(e => { const c = D.byKey.get(e.key); return c ? e.copies.filter(x => x.gr).map(x => ({c, x})) : []; });
+const slabError = (text, hours) => { SL.err = text ? {text, till: Date.now() + hours * 3600e3} : null; store.set("slabErr", SL.err); };
+const slabsOff = () => !store.get("slabKey", "") || (SL.err && Date.now() < SL.err.till);
+async function askSlab(id) {
+  const r = await fetch(`https://www.pokeinvest.io/api/prices/${encodeURIComponent(id)}`, {headers: {"X-API-Key": store.get("slabKey", "")}, referrerPolicy: "no-referrer"});
+  const used = +r.headers.get("X-Calls-Used"), of = +r.headers.get("X-Calls-Limit");
+  if (of) store.set("slabUse", {used, of, month: new Date().toISOString().slice(0, 7)});
+  if (r.status === 404) return null;
+  if (r.status === 401) throw {text: "PokeInvest didn't accept your key. Check it and save it again.", hours: 1e5};
+  if (r.status === 429) throw {text: "You've used this month's PokeInvest lookups. Cardex keeps the prices it has and tries again tomorrow.", hours: 24};
+  if (!r.ok) throw {text: `PokeInvest isn't answering right now (${r.status}).`, hours: .25};
+  return r.json();
+}
+// is this name, at PokeInvest, the version meant? They file a reverse holo and
+// a 1st Edition as cards of their own, under the same TCGplayer number
+const isVersion = (name, fin) => /reverse/i.test(name) === (fin === "R") && /1st|first ed/i.test(name) === (fin === "1" || fin === "F");
+async function findSlab(c, fin) {
+  const was = SL.got[slabKey(c, fin)], at = new Date().toISOString();
+  // its id there from last time, or if that's gone, from the start again
+  let a = was?.pi ? await askSlab(was.pi) : null;
+  if (!a) {
+    a = await askSlab(c.id);
+    if (!a) return was?.pi ? {...was, at} : {at, no: "card", g: {}};
+    if (String(a.tcgplayer_id) !== String(c.id)) return {at, no: "card", g: {}};
+    // (a card with one version is that version, whatever it's called there)
+    const v = finOf(c, fin) || c.fin?.[0][0];
+    if (c.fin?.length > 1 && !isVersion(a.name, v)) {
+      const other = (a.other_printings || []).find(o => isVersion(o.name, v));
+      a = other && await askSlab(other.pokeinvest_id);
+      if (!a) return {at, no: "version", g: {}};
+    }
+  }
+  const g = {};
+  for (const s of a.graded || []) {
+    const p = s.median_usd ?? s.newest_sale?.usd, k = `${s.grader} ${gradeKey(s.grader, s.grade)}`;
+    if (p > 0 && !g[k]) g[k] = [p, s.sales || 1, s.window_days || 0, s.low_usd ?? p, s.high_usd ?? p, s.newest_sale?.date || "", s.newest_sale?.usd || 0, s.basis === "last" ? 1 : 0];
+  }
+  return {at, pi: a.pokeinvest_id, url: /^https:\/\/www\.pokeinvest\.io\//.test(a.page_url) ? a.page_url : "", g};
+}
+// looks up the slabs whose price is missing or old: weekly, or less often when
+// there are enough of them to use up the month's lookups. now: any over a day old
+async function loadSlabs(list, now) {
+  if (slabsOff() || !list.length) return;
+  const cards = new Set(allSlabs().map(({c, x}) => slabKey(c, x.fin))).size, days = now ? 1 : Math.max(7, cards * 30 / 700);
+  const old = ({c, x}) => !c.x && !x.gr.val && !(Date.now() - Date.parse(SL.got[slabKey(c, x.fin)]?.at) < days * 864e5);
+  for (const it of list.filter(old)) if (![...SL.queue].some(q => slabKey(q.c, q.x.fin) === slabKey(it.c, it.x.fin))) SL.queue.add(it);
+  if (SL.busy || !SL.queue.size) return;
+  SL.busy = true;
+  const done = [];
+  drawSlabPanel();
+  try {
+    for (const it of SL.queue) {
+      if (slabsOff()) break;
+      SL.got[slabKey(it.c, it.x.fin)] = await findSlab(it.c, it.x.fin);
+      SL.queue.delete(it); done.push(it.c);
+      store.set("slabs", SL.got);
+      if (SL.queue.size) await new Promise(r => setTimeout(r, 250));
+    }
+    slabError(null);
+  } catch (e) { slabError(e.text || "Couldn't reach PokeInvest for slab prices. Are you online?", e.hours || .1); }
+  SL.queue.clear(); SL.busy = false;
+  colChanged([...new Set([...done, ...(sheetCard ? [sheetCard] : [])])], true);
+  drawSlabPanel();
+}
+
+const BY = `<a href="https://www.pokeinvest.io" target="_blank" rel="noopener">Prices by PokeInvest</a>`;
+// under a graded copy: where its value comes from, and how far to trust it
+function slabNote(c, x) {
+  const gr = x.gr, name = esc(gradeName(gr)), s = slabRow(c, x), got = SL.got[slabKey(c, x.fin)], {p, slab} = copyPrice(c, x);
+  const cert = gr.cert && CERT[gr.co] ? ` <a href="${esc(CERT[gr.co](gr.cert))}" target="_blank" rel="noopener">Check the cert ↗</a>` : "";
+  if (!gr.g) return `Pick the grade on its label.${cert}`;
+  const out = [];
+  if (s) {
+    const [mid, n, span_, lo, hi, last, lastP, only] = s, rows = [];
+    rows.push(only ? `${name} last sold for <b>${money(mid)}</b>${last ? ` on ${esc(day(last))}` : ""}.` : `${name} sells for <b>${money(mid)}</b>, the middle of ${plural(n, "sale")} in ${plural(span_, "day")} (${span(lo, hi)}).`);
+    if (!only && lastP) rows.push(`The last one went for ${money(lastP)}${last ? ` on ${esc(day(last))}` : ""}.`);
+    if (only || n < 5) rows.push("So few have sold that it's a rough guess.");
+    else if (lastP && Math.max(lastP / mid, mid / lastP) > 1.5) rows.push("That's far from the middle, so the price may be moving.");
+    if (/[UV]/.test(finOf(c, x.fin) || c.fin?.[0][0])) rows.push("It may count 1st Edition copies too.");
+    if (/world championship/i.test(c.set.name)) rows.push("PokeInvest can mix these up with the ordinary card, so check it.");
+    out.push(rows.join(" "), got.url ? `<a href="${esc(got.url)}" target="_blank" rel="noopener">Prices by PokeInvest</a>` : BY);
+  }
+  if (slab === "own") out.unshift(`Counted at your own value, ${money(p)}.`);
+  else if (!s) {
+    const till = p != null ? ` Counted at about ${money(p)}, what it's worth ungraded, unless you put in your own value.` : " Put in your own value to count it.";
+    out.push((c.x ? "PokeInvest doesn't have this card." : !store.get("slabKey", "") ? "Slab prices need a free key, below." : SL.busy ? "Looking up what it sells for…" : slabsOff() ? esc(SL.err.text)
+      : got?.no === "card" ? "PokeInvest doesn't have this card." : got?.no === "version" ? "PokeInvest doesn't have prices for this version." : got ? `No ${name} sales found.` : "No price yet.") + till);
+  }
+  return out.join(" ") + cert;
+}
+const keyForm = () => `<div class="form"><div class="note">Get a <a href="https://www.pokeinvest.io/data-api/free" target="_blank" rel="noopener">free key from PokeInvest ↗</a> with your email, then paste it here. It stays on this phone.</div>
+    <div class="copyrow"><input data-slab-key placeholder="PokeInvest key" aria-label="PokeInvest key" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn" data-slab-save>Save</button></div></div>`;
+// on the Collection page, once there's a slab
+const slabPanel = () => store.get("slabKey", "") || allSlabs().length ? `<div class="panel" id="slabpanel">${slabPanelIn()}</div>` : "";
+function slabPanelIn() {
+  const n = allSlabs().length, use = store.get("slabUse", null), key = store.get("slabKey", "");
+  if (!key) return `<div><b>Slab prices</b></div><div class="muted">${plural(n, "slab")} counted at the ungraded price or your own value.</div>${keyForm()}`;
+  return `<div><b>Slab prices</b></div><div class="muted">${SL.busy ? "Looking up slab prices…" : SL.err && Date.now() < SL.err.till ? `<span class="err">${esc(SL.err.text)}</span>` : `${BY}, looked up about once a week.`}${
+    use?.month === new Date().toISOString().slice(0, 7) ? ` ${use.used.toLocaleString()} of ${use.of.toLocaleString()} lookups used this month.` : ""}</div>
+    <div class="links"><button class="btn" data-slab-change>Change key</button><button class="btn" data-slab-remove>Remove key</button></div>`;
+}
+function drawSlabPanel() { const el = $("#slabpanel"); if (el && !el.contains(document.activeElement)) el.innerHTML = slabPanelIn(); }
+function saveSlabKey(key) {
+  store.set("slabKey", key); store.set("slabUse", null); slabError(null);
+  if (sheetCard) $("#ownbox").innerHTML = ownBox(sheetCard);
+  if (CUR.kind === "col") rerender();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-slab-save]");
+  if (b) {
+    const key = b.parentElement.querySelector("[data-slab-key]").value.trim();
+    if (!/^[\x21-\x7e]{8,200}$/.test(key)) return toast("That doesn't look like a key. Copy all of it from PokeInvest.");
+    saveSlabKey(key); loadSlabs(allSlabs(), true);
+    return toast("Key saved on this phone");
+  }
+  if (e.target.closest("[data-slab-change]")) { $("#slabpanel").innerHTML = `<div><b>Slab prices</b></div>${keyForm()}`; return $("#slabpanel input").focus(); }
+  if (e.target.closest("[data-slab-remove]") && confirm("Remove your PokeInvest key from this phone? The prices it found stay, but won't update.")) saveSlabKey("");
+});
 
 /* ---- when prices were last updated, and getting newer ones */
 // The runs put TCGplayer's new prices on Cardex's data branch within about an
@@ -836,6 +1000,7 @@ async function refreshPrices() {
     const fresh = await checkForUpdate(false, true);
     if (fresh === undefined) toast("Couldn't check for prices. Are you online?");
     else if (!fresh) toast(`You have the latest prices, from ${priceAt(D.raw.prices)}. New ones come out about 4pm Eastern.`);
+    loadSlabs(allSlabs(), true);
   } finally { PR.busy = false; renderPriceBar(); }
 }
 document.addEventListener("click", e => { if (e.target.closest("[data-refresh]")) refreshPrices(); });
@@ -862,13 +1027,18 @@ const SPANS = [["1M", 31, "past month"], ["3M", 92, "past 3 months"], ["6M", 183
 // [{c, fin, cond}] -> {pts: [[day, value]], flat: how many have no past prices, none: no price at all},
 // ending on what they're worth today. The same cards all the way: one that
 // hadn't a price yet counts at its first one, and the line starts once half
-// the value has a real price
+// the value has a real price. Slabs have no past prices, so they're today's all along
 async function pastValue(items, from = "") {
   const files = new Map(await Promise.all([...new Set(items.filter(x => !x.c.x).map(x => x.c.set.slug))].map(async g => [g, await setFile(HIST, "hist", g)])));
   if ([...files.values()].includes(null)) return null;             // couldn't be loaded
   const days = [...files.values()].find(f => f?.d)?.d || [], sum = days.map(() => 0), real = days.map(() => 0);
-  let now = 0, flat = 0, none = 0;
-  for (const {c, fin, cond = "NM"} of items) {
+  let now = 0, flat = 0, none = 0, slabs = 0, graded = 0;
+  for (const {c, fin, cond = "NM", x} of items) {
+    if (x?.gr) {
+      const v = copyPrice(c, x).p;
+      if (v == null) none++; else { slabs++; graded += v; }
+      continue;
+    }
     const p = condPrice(c, cond, undefined, fin).p;
     if (p == null) { none++; continue; }
     now += p;
@@ -882,11 +1052,12 @@ async function pastValue(items, from = "") {
     const first = line.find(v => v > 0);
     for (let i = 0; i < days.length; i++) { sum[i] += (line[i] || first) * p / nm; if (line[i]) real[i] += p; }
   }
-  const pts = days.map((d, i) => [d, sum[i], real[i]]).filter(([d, , r]) => r >= now / 2 && d >= from).map(([d, v]) => [d, v]);
+  if (slabs && !now) return {pts: [], flat, none, slabs};
+  const pts = days.map((d, i) => [d, sum[i] + graded, real[i]]).filter(([d, , r]) => r >= now / 2 && d >= from).map(([d, v]) => [d, v]);
   const today = (D.raw.prices || "").slice(0, 10);
   while (pts.length && pts[pts.length - 1][0] >= today) pts.pop();
-  if (pts.length) pts.push([today, now]);
-  return {pts, flat, none};
+  if (pts.length) pts.push([today, now + graded]);
+  return {pts, flat, none, slabs};
 }
 // draws it into el, with buttons for how far back; draw() again on a resize isn't needed
 const GRAPH = new WeakMap();
@@ -938,7 +1109,7 @@ document.addEventListener("pointerdown", graphRead);
 document.addEventListener("pointermove", graphRead);
 document.addEventListener("pointerout", graphLeave);
 document.addEventListener("pointercancel", graphLeave);
-const flatNote = ({flat: n, none}, of) => (n && n < of ? ` ${plural(n, "card")} with no past prices ${n === 1 ? "is" : "are"} counted at today's.` : "")
+const flatNote = ({flat: n, none, slabs}, of) => (slabs ? ` ${slabs === 1 ? "Your slab is" : `Your ${slabs} slabs are`} counted at today's value, as slabs have no past prices here.` : "") + (n && n < of ? ` ${plural(n, "card")} with no past prices ${n === 1 ? "is" : "are"} counted at today's.` : "")
   + (none ? ` ${plural(none, "card")} with no price ${none === 1 ? "isn't" : "aren't"} counted.` : "");
 
 const OFFER = 80;                            // a card show offer, % of market
@@ -948,14 +1119,15 @@ function viewCol() {
   const pf = COL.pf, here = portfolio(pf);
   const items = COL.data.cards.map(e => ({e, c: D.byKey.get(e.key), copies: copiesIn(e, pf)})).filter(x => x.copies.length);
   const mine = items.filter(x => x.c);
-  const waiting = mine.some(x => !CV.has(x.c.id) && x.copies.some(y => y.cond !== "NM"));
+  const waiting = mine.some(x => !CV.has(x.c.id) && x.copies.some(y => condOf(y) !== "NM")) || SL.busy;
+  loadSlabs(allSlabs());
   loadConds(D.cards.length ? COL.data.cards.map(e => D.byKey.get(e.key)).filter(Boolean) : []);
   let value = 0, copies = 0, paid = 0, paidValue = 0, paidN = 0, best = null;
   for (const {c, copies: xs} of mine) {
     value += worth(c, xs); copies += xs.length;
     const p = paidFor(c, xs);
     paid += p.sum; paidValue += p.worth; paidN += p.n;
-    if (!best || (c.p || 0) > (best.p || 0)) best = c;
+    for (const x of xs) { const p = copyPrice(c, x).p || 0; if (!best || p > best.p) best = {p, name: c.name + (x.gr ? ` ${gradeName(x.gr)}` : "")}; }
   }
   const gain = paidValue - paid;
   setTitle("Collection", `${plural(copies, "card")} · ${money(value)}`);
@@ -988,7 +1160,7 @@ function viewCol() {
       <div class="stat"><div class="k">Top card</div><div class="v">${money(best.p)}</div><div class="s">${esc(best.name)}</div></div>
     </div>
     ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}
-    ${tools}${priceBar()}${here ? "" : backupPanel()}
+    ${tools}${priceBar()}${slabPanel()}${here ? "" : backupPanel()}
     <h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     <div class="sechead"><h2 class="sec">${here ? "Cards" : "Your cards"}</h2><button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button></div>`);
@@ -1002,7 +1174,7 @@ function viewCol() {
 let colLine = "cards";
 async function drawColGraph(mine, h) {
   const el = $("#colgraph"), days = Object.entries(h).sort(([a], [b]) => a.localeCompare(b));
-  const items = mine.flatMap(({c, copies}) => copies.map(x => ({c, fin: x.fin, cond: x.cond})));
+  const items = mine.flatMap(({c, copies}) => copies.map(x => ({c, fin: x.fin, cond: x.cond, x})));
   const past = await pastValue(items);
   if (!el?.isConnected) return;
   const pick = days.length > 2 ? `<div class="seg gpick">${[["cards", "These cards"], ["days", "Day by day"]].map(([k, t]) => `<button class="${colLine === k ? "on" : ""}" data-gline="${k}">${t}</button>`).join("")}</div>` : "";
@@ -1109,15 +1281,22 @@ function ownBox(c) {
   const e = owned(c);
   if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add to collection${COL.pf ? ` · ${esc(portfolio(COL.pf).name)}` : ""}</button>`;
   const many = e.copies.length > 1;
+  const pick = (attr, i, all, on, none) => `<select ${attr}="${i}">${none ? `<option value="">${none}</option>` : ""}${all.map(g => `<option value="${g}" ${g === on ? "selected" : ""}>${g}</option>`).join("")}</select>`;
+  const slab = (x, i) => `<div class="copyrow"><label class="paid"><span>Graded by</span>${pick("data-gr-co", i, Object.keys(GRADES), x.gr.co)}</label>
+          <label class="paid"><span>Grade</span>${pick("data-gr-g", i, GRADES[x.gr.co], x.gr.g, "Pick…")}</label></div>
+        <div class="copyrow"><label class="paid"><span>Cert number</span><span class="field"><input data-gr-cert="${i}" inputmode="${x.gr.co === "PSA" ? "numeric" : "text"}" autocomplete="off" autocapitalize="off" placeholder="Optional" value="${esc(x.gr.cert)}"></span></label>
+          <label class="paid"><span>Your own value</span><span class="field">$<input data-gr-val="${i}" inputmode="decimal" placeholder="Optional" value="${x.gr.val ? x.gr.val.toFixed(2) : ""}"></span></label></div>
+        <div class="note" data-slab-note="${i}">${slabNote(c, x)}</div>`;
   const pfs = (x, i) => `<div class="chips small pfpick">${COL.data.portfolios.map(p => `<button class="chip opt ${x.pf.includes(p.id) ? "on" : ""}" data-copy-pf="${i}" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-copy-pf="${i}" data-id="+">+ Portfolio</button></div>`;
   return `<div class="ownbox">
       <div class="ownrow"><div class="qty"><button id="own-minus" aria-label="One fewer">−</button><b>${e.copies.length}</b><button id="own-plus" aria-label="One more">+</button></div>
         <span class="muted">In your collection</span></div>
       ${e.copies.map((x, i) => `<div class="copy"><div class="copyrow">
-        <label class="paid"><span>${many ? `Copy ${i + 1}` : "Condition"}</span><select data-copy-cond="${i}">${CONDS.map(([k, n]) => `<option value="${k}" ${x.cond === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <label class="paid"><span>${many ? `Copy ${i + 1}` : "Condition"}</span><select data-copy-cond="${i}">${CONDS.map(([k, n]) => `<option value="${k}" ${!x.gr && x.cond === k ? "selected" : ""}>${n}</option>`).join("")}<option value="GR" ${x.gr ? "selected" : ""}>Graded slab</option></select></label>
         <label class="paid"><span>Paid</span><span class="field">$<input data-copy="${i}" inputmode="decimal" placeholder="0.00" value="${x.paid != null ? x.paid.toFixed(2) : ""}"></span></label>
         ${many ? `<button class="copyx" data-copy-del="${i}" aria-label="Take out copy ${i + 1}">${ICON.x}</button>` : ""}</div>
-        ${c.fin ? `<div class="copyrow"><label class="paid"><span>Version</span><select data-copy-fin="${i}">${c.fin.map(([k], n) => `<option value="${n ? k : ""}" ${finOf(c, x.fin) === (n ? k : "") ? "selected" : ""}>${FIN[k][1]}</option>`).join("")}</select></label></div>` : ""}${pfs(x, i)}</div>`).join("")}
+        ${x.gr ? slab(x, i) : ""}${c.fin ? `<div class="copyrow"><label class="paid"><span>Version</span><select data-copy-fin="${i}">${c.fin.map(([k], n) => `<option value="${n ? k : ""}" ${finOf(c, x.fin) === (n ? k : "") ? "selected" : ""}>${FIN[k][1]}</option>`).join("")}</select></label></div>` : ""}${pfs(x, i)}</div>`).join("")}
+      ${e.copies.some(x => x.gr) && !c.x && !store.get("slabKey", "") ? keyForm() : ""}
       <div class="note" id="own-note">${ownNote(c)}</div></div>`;
 }
 function ownNote(c) {
@@ -1629,6 +1808,7 @@ function drawSheet(c) {
     </div>`;
   drawCardGraph(c);
   condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
+  loadSlabs(slabsOf(c));
 }
 // the big price, for the condition picked
 function priceBox(c) {
@@ -1772,12 +1952,22 @@ sheet.addEventListener("change", e => {
     return condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
   }
   if (!have) return;
+  const gr = ["grCo", "grG", "grCert", "grVal"].find(k => t.dataset[k] != null);
+  if (gr || t.value === "GR" || (t.dataset.copyCond != null && have.copies[t.dataset.copyCond].gr)) {
+    const i = +(gr ? t.dataset[gr] : t.dataset.copyCond), was = have.copies, x = was[i];
+    const to = !gr ? (t.value === "GR" ? {co: "PSA", g: "", cert: "", val: null} : null) : {...x.gr, ...(gr === "grCo" ? {co: t.value} : gr === "grG" ? {g: t.value} : gr === "grCert" ? {cert: t.value} : {val: typed()})};
+    const {gr: _, ...plain} = x, next = to ? {...x, gr: readGrade(to)} : {...plain, cond: t.value};
+    if (gr === "grCert") t.value = next.gr.cert;
+    setOwned(c, was.map((y, j) => j === i ? next : y), gr === "grCert" || gr === "grVal");
+    if (!to && (x.gr.cert || x.gr.val)) toast(`No longer ${gradeName(x.gr)}`, () => setOwned(c, was));
+    return;
+  }
   const at = t.dataset.copy ?? t.dataset.copyCond ?? t.dataset.copyFin;
   if (at == null) return;
   const now = t.dataset.copy != null ? {paid: typed()} : t.dataset.copyFin != null ? {fin: t.value} : {cond: t.value};
   setOwned(c, have.copies.map((x, j) => j === +at ? {...x, ...now} : x), true);
 });
-sheet.addEventListener("keydown", e => { if (e.target.matches("[data-copy], #myprice") && e.key === "Enter") e.target.blur(); });
+sheet.addEventListener("keydown", e => { if (e.target.matches("#ownbox input, #myprice") && e.key === "Enter") e.target.blur(); });
 document.addEventListener("keydown", e => {
   if (sheet.classList.contains("hidden") || e.target.matches("input, select")) return;
   if (e.key === "Escape") closeCard();
