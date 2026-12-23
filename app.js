@@ -30,12 +30,17 @@ const store = {
   set(k, v) { try { localStorage.setItem("cardex." + k, JSON.stringify(v)); } catch {} },
 };
 const cardImg = (id, size = "200w") => `https://tcgplayer-cdn.tcgplayer.com/product/${id}_${size}.jpg`;
+// a card's picture: TCGplayer's, or for one it doesn't sell (c.x, see setData)
+// PokéTruc's; its name on a blank when there isn't one
+const blank = c => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 279"><rect width="200" height="279" fill="#8886"/><g fill="#888" font-family="sans-serif" text-anchor="middle"><text x="100" y="132" font-size="16" font-weight="bold">${esc(c.name)}</text><text x="100" y="156" font-size="13">No picture</text></g></svg>`);
+const pic = (c, big) => !c.x ? cardImg(c.id, big ? "in_1000x1000" : "200w")
+  : c.x.pic ? `https://poketruc.com/cards/${big ? "" : "thumbs/"}${encodeURIComponent(c.x.pic)}.avif` : blank(c);
 const SPRITES = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon";
 const sprite = n => `${SPRITES}/${n}.png`;
 const artwork = n => `${SPRITES}/other/official-artwork/${n}.png`;
 const dexNo = n => "#" + String(n).padStart(4, "0");
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
-const day = iso => iso ? new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString("en-US", {month: "short", day: "numeric", year: "numeric"}) : "";
+const day = iso => iso?.length === 4 ? iso : iso ? new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString("en-US", {month: "short", day: "numeric", year: "numeric"}) : "";
 const ICON = {
   search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>`,
   x: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
@@ -65,7 +70,8 @@ const SORTS = {
 // Variants (Poké Ball patterns, staff stamps...), reprints from Prize Packs
 // and the like, and not-tournament-legal cards (World Championship decks):
 // hidden unless switched on, remembered between visits
-// hidden too in Search: the Japan-only cards
+// hidden too in Search: the cards that aren't in English ("japan" from when
+// they were all Japanese; so is the /japan in a Pokémon's address)
 const OPT = Object.assign({variants: false, reprints: false, ntl: false, japan: false}, store.get("opts", {}));
 
 /* ================================================================ data */
@@ -79,6 +85,7 @@ function setData(doc) {
     i, name: r[0], num: r[1], r: doc.rar[r[2]] ?? "", id: r[3], set: sets[r[4]], p: r[5] ?? null, dex: r[6] || [],
     v: r[7] >= 0 ? doc.var[r[7]] : "", of: r[8] ?? -1, ntl: !!r[9], date: r[10] || "",
     k: r[12] || 0,                           // what kind of price: see KIND
+    x: doc.ext?.[r[3]] || null,              // one in neither English nor Japanese: its languages, picture, where its price is from
     key: cardKey(r[0], r[1], sets[r[4]].slug, r[11]),
   }));
   const bySet = sets.map(() => []), byDex = new Map(), repsOf = new Map(), byId = new Map(), byKey = new Map();
@@ -92,7 +99,7 @@ function setData(doc) {
   }
   // a Pokémon's cards oldest first; sort is stable so a set keeps its order
   const byAge = list => list.reverse().sort((a, b) => a.date.localeCompare(b.date));
-  // the Japan-only ones apart, and the cards each Pokémon is only in the
+  // the ones not in English apart, and the cards each Pokémon is only in the
   // picture of (its cameos), with how ("silhouette", or "")
   const japan = new Map(), cameos = new Map(), pictured = new Map();
   for (const [n, list] of byDex) {
@@ -116,7 +123,8 @@ function setData(doc) {
   applyMyPrices();
 }
 // Where a card's price comes from (build_dex.py): 0 TCGplayer's market price,
-// and for a card without one the next best thing. 5: you typed it in
+// and for a card without one the next best thing. 4: eBay's or Cardmarket's,
+// for a card TCGplayer doesn't sell. 5: you typed it in
 const KIND = {1: "from its last sale", 2: "estimated from other conditions", 3: "cheapest one listed", 5: "your price"};
 function applyMyPrices() {
   for (const c of D.cards) {
@@ -136,7 +144,7 @@ function cardKey(name, num, slug, own) {
   return `${num ? `${base}-${numberKey(num)}` : base}-${slug}`;
 }
 // the text a search looks through, made once per card when first needed
-const hay = c => c._q || (c._q = fold(`${c.name} ${c.num} ${c.set.name} ${c.set.code || ""} ${c.r} ${short(c.r)} ${c.v}`));
+const hay = c => c._q || (c._q = fold(`${c.name} ${c.num} ${c.set.name} ${c.set.code || ""} ${c.r} ${short(c.r)} ${c.v} ${c.x ? c.x.l.join(" ") : c.set.jp ? "Japanese" : ""}`));
 const nameHay = c => c._n || (c._n = fold(`${c.name} ${c.v}`));
 
 async function openCache() { try { return await caches.open(DATA_CACHE); } catch { return null; } }
@@ -183,6 +191,7 @@ function forgetConds() {
   if (c) condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
 }
 function condFor(c) {
+  if (c.x) return Promise.resolve({});       // not on TCGplayer
   const slug = c.set.slug;
   if (!COND.has(slug)) COND.set(slug, (async () => {
     const url = DATA + `cond/${slug}.json`, cache = await openCache();
@@ -302,14 +311,17 @@ function viewSets() {
     const words = fold(f.q).split(/\s+/).filter(Boolean);
     const ok = s => words.every(w => fold(`${s.name} ${s.code || ""} ${s.era}`).includes(w));
     // sets with a logo by era, then the rest (promos, kits, reprint groups)
-    const japan = D.sets.filter(s => s.jp && ok(s));
+    const japan = D.sets.filter(s => s.jp && !s.ww && ok(s)), world = new Map();
+    for (const s of D.sets) if (s.ww && ok(s)) world.set(s.ww, [...(world.get(s.ww) || []), s]);
     const eras = D.eras.filter(e => !e.jp).map(e => ({name: e.name, sets: e.sets.map(i => D.sets[i]).filter(ok)}));
     const main_ = eras.map(e => [e, e.sets.filter(isMain)]).filter(([, s]) => s.length);
     const more = eras.map(e => [e, e.sets.filter(s => !isMain(s))]).filter(([, s]) => s.length);
     list.innerHTML = main_.map(([e, s]) => `<section class="era"><h2>${esc(e.name)}</h2><div class="sgrid">${s.map(tile).join("")}</div></section>`).join("") +
       (more.length ? `<section class="era"><h2>Promos, kits &amp; reprints</h2>${more.map(([e, s]) =>
         `<h3>${esc(e.name)}</h3><div class="sgrid bare">${s.map(tile).join("")}</div>`).join("")}</section>` : "") +
-      (japan.length ? `<section class="era"><h2>Only in Japan</h2><h3>Cards that were never printed in English</h3><div class="sgrid bare tall">${japan.map(tile).join("")}</div></section>` : "") ||
+      (japan.length ? `<section class="era"><h2>Only in Japan</h2><h3>Cards that were never printed in English</h3><div class="sgrid bare tall">${japan.map(tile).join("")}</div></section>` : "") +
+      (world.size ? `<section class="era"><h2>Only in other languages</h2>${[...world].map(([l, s]) =>
+        `<h3>${esc(l)}</h3><div class="sgrid bare tall">${s.map(tile).join("")}</div>`).join("")}</section>` : "") ||
       `<div class="empty">No sets match.</div>`;
   };
   wireSearch(v => { f.q = v; fill(); });
@@ -387,12 +399,12 @@ function viewSet(slug) {
   });
 }
 // a Pokémon's page: its cards, its cameos on other cards, and the ones that
-// only came out in Japan
+// were never in English
 function viewMon(n, sub) {
   const m = D.mons.get(n);
   if (!m) return location.replace("#/dex");
   const cameos = D.cameos.get(n) || [], japan = D.japan.get(n) || [];
-  const parts = [["", "Cards", m.count], ["cameos", "Cameos", cameos.length], ["japan", "Only in Japan", japan.length]];
+  const parts = [["", "Cards", m.count], ["cameos", "Cameos", cameos.length], ["japan", "Not in English", japan.length]];
   const note = c => D.pictured.get(c.i)?.find(x => x.n === n)?.note;
   setTitle(m.name, dexNo(n));
   cardList({
@@ -403,8 +415,8 @@ function viewMon(n, sub) {
         : sub === "japan" ? `<div class="note pad">${esc(m.name)} cards that were never printed in English.</div>` : ""}`,
     base: sub === "cameos" ? cameos : sub === "japan" ? japan : D.byDex.get(n) || [],
     kind: "mon", placeholder: `Search ${sub === "cameos" ? `${m.name} cameos` : `${m.name} cards`}`, showSet: () => true,
-    subOf: sub === "cameos" ? c => note(c) ? `${note(c)} · ${c.set.name}` : c.set.name : null,
-    empty: sub === "cameos" ? `No ${esc(m.name)} cameos found.` : `No ${esc(m.name)} cards ${sub ? "only in Japan" : "yet"}.`, progress: true,
+    subOf: sub === "cameos" ? c => note(c) ? `${note(c)} · ${c.set.name}` : c.set.name : null, langs: sub === "japan",
+    empty: sub === "cameos" ? `No ${esc(m.name)} cameos found.` : `No ${esc(m.name)} cards ${sub ? "that aren't in English" : "yet"}.`, progress: true,
   });
   $(".seg").onclick = e => {
     const b = e.target.closest("[data-seg]");
@@ -419,7 +431,7 @@ function viewSearch() {
   if (!input.value && !matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
-function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null}) {
+function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false}) {
   const sorts = SORTS[kind];
   const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", rar: [], own: "",
     sort: sorts.some(([v]) => v === store.get("sort." + kind)) ? store.get("sort." + kind) : sorts[0][0]};
@@ -453,11 +465,18 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     const opts = [["variants", "Variants", base.filter(c => c.v && okN(c) && okR(c)).length],
                   ["reprints", "Reprints", base.filter(c => rep(c) && okV(c) && okN(c)).length],
                   ["ntl", "Not legal", base.filter(c => c.ntl && okV(c) && okR(c)).length],
-                  ["japan", "Only in Japan", search ? base.filter(c => c.set.jp).length : 0]].filter(o => filters && o[2]);
+                  ["japan", "Not in English", search ? base.filter(c => c.set.jp).length : 0]].filter(o => filters && o[2]);
     let list = tog = base.filter(c => okV(c) && okN(c) && okR(c) && okJ(c));
+    // which language, among the ones that aren't in English
+    const spoken = new Map();
+    if (langs) for (const c of list) spoken.set(langOf(c), (spoken.get(langOf(c)) || 0) + 1);
+    if (!spoken.has(f.lang)) f.lang = "";
+    const langChips = spoken.size > 1 ? [...spoken].sort((a, b) => b[1] - a[1]).map(([l, n]) =>
+      `<button class="chip ${f.lang === l ? "on" : ""}" data-lang="${esc(l)}">${esc(l)}<span class="n">${n.toLocaleString()}</span></button>`).join("") : "";
+    if (f.lang) list = tog = list.filter(c => langOf(c) === f.lang);
     const ownChips = progress && tog.length ? [["have", "Have"], ["need", "Need"]].map(([k, t]) =>
       `<button class="chip ${f.own === k ? "on" : ""}" data-ownf="${k}">${t}<span class="n"></span></button>`).join("") : "";
-    $("#opts").innerHTML = ownChips + opts.map(([k, t, n]) => `<button class="chip opt ${OPT[k] ? "on" : ""}" data-opt="${k}">${t}<span class="n">${n.toLocaleString()}</span></button>`).join("");
+    $("#opts").innerHTML = langChips + ownChips + opts.map(([k, t, n]) => `<button class="chip opt ${OPT[k] ? "on" : ""}" data-opt="${k}">${t}<span class="n">${n.toLocaleString()}</span></button>`).join("");
     $("#opts").classList.toggle("hidden", !$("#opts").innerHTML);
     if (words.length) {
       // the cards whose name has every word, when there are some ("charizard
@@ -524,6 +543,8 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop()));
   };
   $("#opts").onclick = e => {
+    const l = e.target.closest("[data-lang]");
+    if (l) { f.lang = f.lang === l.dataset.lang ? "" : l.dataset.lang; update(); return; }
     const o = e.target.closest("[data-ownf]");
     if (o) { f.own = f.own === o.dataset.ownf ? "" : o.dataset.ownf; update(); return; }
     const b = e.target.closest("[data-opt]");
@@ -563,15 +584,16 @@ function markOwned(c) {
 const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight : 0; };
 // on the Collection page the price is what your copies are worth, each in its
 // condition; ~ marks a price that isn't TCGplayer's market one
+const langOf = c => c.set.ww || "Japanese";
 function tile(c, sub) {
   const mine = copiesHere(c), q = mine.length, col = CUR.kind === "col" && q;
   const est = c.k > 0 || (col && mine.some(x => condPrice(c, x.cond).est));
   const conds = col ? [...new Set(mine.map(x => x.cond))].filter(k => k !== "NM") : [];
-  return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${cardImg(c.id)}" alt="" loading="lazy" decoding="async">
+  return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${esc(pic(c))}" alt="" loading="lazy" decoding="async">
       <span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span></div>
     <div class="nm">${esc(c.name)}</div>
     <div class="meta"><span>${esc([c.num, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && c.p != null ? "~" : ""}${money(col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : c.p)}</span></div>
-    <div class="sub">${esc(sub)}</div></button>`;
+    <div class="sub">${esc(c.x && CUR.kind !== "set" ? `${c.x.l.length > 1 ? c.set.ww : c.x.l[0]} · ${sub.replace(/ \([^)]*\)$/, "")}` : sub)}</div></button>`;
 }
 const PAGE = 60;
 function drawMore() {
@@ -1129,7 +1151,8 @@ function drawSheet(c) {
   const base = c.of >= 0 ? D.cards[c.of] : null;
   const mons = c.dex.map(x => D.mons.get(x)).filter(Boolean);
   const plain = c.name.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, "").replace(/\s+/g, " ").trim();
-  const ebay = `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(`${plain} ${String(c.num).split("/")[0]} ${s.name}`)}&LH_Sold=1&LH_Complete=1`;
+  const words = c.x ? `Pokemon ${c.x.l[0]} ${plain} ${String(c.num).split("/")[0].replace(" ", "")} ${/Promos/.test(s.name) ? "promo" : s.name.replace(/^XY.*/, "XY")}` : `${plain} ${String(c.num).split("/")[0]} ${s.name}`;
+  const ebay = `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(words)}&LH_Sold=1&LH_Complete=1`;
   sheet.innerHTML = `<header class="bar">
       <button class="icon" id="sx" aria-label="Close">${ICON.prev}</button>
       <div class="ttl"><b>${esc(c.name)}</b><span>${esc(s.name)}</span></div>
@@ -1138,14 +1161,14 @@ function drawSheet(c) {
       <button class="icon" id="sn" aria-label="Next card" ${i < n - 1 ? "" : "disabled style='opacity:.3'"}>${ICON.next}</button>` : ""}
     </header>
     <div class="body">
-      <div class="big" id="big"><img src="${cardImg(c.id)}" alt=""><img class="hi" src="${cardImg(c.id, "in_1000x1000")}" alt="${esc(c.name)}" onload="this.classList.add('ready')"></div>
+      <div class="big" id="big"><img src="${esc(pic(c))}" alt=""><img class="hi" src="${esc(pic(c, true))}" alt="${esc(c.name)}" onload="this.classList.add('ready')"></div>
       <div class="info">
         <h2>${esc(c.name)}</h2>
         <div class="sub">${[c.num, c.r || "No rarity", c.v].filter(Boolean).map(esc).join(" · ")}</div>
         <a class="setl" href="#/set/${esc(s.slug)}">${s.logo ? `<img src="${esc(s.logo)}" alt="">` : ""}<span>${esc(s.name)} · ${esc(day(c.date))}</span></a>
         ${base ? `<div class="note">Reprint of <a href="#/set/${esc(base.set.slug)}?c=${base.id}" style="text-decoration:underline">${esc(base.name)} ${esc(base.num)}</a> from ${esc(base.set.name)}</div>` : ""}
         ${c.ntl ? `<div class="note">Not tournament legal</div>` : ""}
-        ${s.jp ? `<div class="note">Only printed in Japanese</div>` : ""}
+        ${c.x ? `<div class="note">Only printed in ${esc(new Intl.ListFormat("en").format(c.x.l))}</div>` : s.jp ? `<div class="note">Never printed in English</div>` : ""}
         <div id="price">${priceBox(c)}</div>
         <div id="ownbox">${ownBox(c)}</div>
         <div id="conds"><div class="note">Loading prices by condition…</div></div>
@@ -1153,7 +1176,8 @@ function drawSheet(c) {
         ${D.pictured.has(c.i) ? `<div class="note">Also in the picture</div><div class="monrow tight">${D.pictured.get(c.i).map(x => [D.mons.get(x.n), x.note]).filter(([m]) => m).map(([m, note]) =>
           `<a class="mon" href="#/mon/${m.n}/cameos"><img src="${sprite(m.n)}" alt="">${esc(m.name)}${note ? `<span>${esc(note)}</span>` : ""}</a>`).join("")}</div>` : ""}
         <div class="links">
-          <a class="btn" href="https://www.tcgplayer.com/product/${c.id}" target="_blank" rel="noopener">TCGplayer ↗</a>
+          ${!c.x ? `<a class="btn" href="https://www.tcgplayer.com/product/${c.id}" target="_blank" rel="noopener">TCGplayer ↗</a>`
+            : c.x.shop === "Cardmarket" && c.x.url ? `<a class="btn" href="${esc(c.x.url)}" target="_blank" rel="noopener">Cardmarket ↗</a>` : ""}
           <a class="btn" href="${esc(ebay)}" target="_blank" rel="noopener">eBay sold ↗</a>
         </div>
       </div>
@@ -1163,8 +1187,8 @@ function drawSheet(c) {
 // the big price, for the condition picked
 function priceBox(c) {
   const {p, est} = condPrice(c, sheetCond), name = CONDS.find(([k]) => k === sheetCond)[1];
-  if (p == null) return `<div class="price"><b>—</b><span class="muted">no sales or listings on TCGplayer</span></div>${myPriceBox(c)}`;
-  const why = sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
+  if (p == null) return `<div class="price"><b>—</b><span class="muted">${c.x ? "no price found for it yet" : "no sales or listings on TCGplayer"}</span></div>${myPriceBox(c)}`;
+  const why = c.k === 4 && sheetCond === "NM" ? `${c.x.shop}, ${day(c.x.at)}` : sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
   return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market"}${c.k === 3 ? "" : `, ${name}`}</span></div>
     <div class="condpick" role="group" aria-label="Condition">${CONDS.map(([k, n]) => `<button class="${k === sheetCond ? "on" : ""}" data-cond="${k}" title="${n}">${k}</button>`).join("")}</div>
     ${c.k === 5 ? myPriceBox(c) : ""}`;
@@ -1189,7 +1213,8 @@ function condTable(c, p) {
   };
   const cols = kinds.length ? kinds : [null], guessed = cols.some(x => CONDS.some(([k]) => !x || !v[x][k]));
   const rows = CONDS.map(([k, name]) => `<tr><td>${name}</td>${cols.map(x => cell(x, k)).join("")}</tr>`).join("");
-  const when = !kinds.length ? "TCGplayer has no sales of it by condition." : p.last != null
+  const when = c.x ? `TCGplayer doesn't sell this one.${c.k === 4 ? ` Its price is ${c.x.shop === "eBay" ? "from eBay" : "from Cardmarket, in euros turned into dollars"}, and doesn't change daily.` : ""}`
+    : !kinds.length ? "TCGplayer has no sales of it by condition." : p.last != null
     ? `No sales in the last 30 days, so these are TCGplayer's prices from ${p.last ? `when it last sold, the week of ${esc(day(p.last))}` : "before this year"}.`
     : `TCGplayer market price by condition and copies sold in the last 30 days, as of ${esc(day(p.at))}.`;
   return `<table class="conds"><thead><tr><th>Condition</th>${cols.map(x => `<th>${esc(x || "Price")}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>

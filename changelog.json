@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.1.0",
+      "date": "2026-12-23",
+      "title": "Cards only printed in other languages",
+      "notes": [
+        "92 cards that were never printed in English or Japanese: China's Gem Packs and exclusive art, and Korean, Indonesian, Thai and European ones. They're at the bottom of Sets, by language.",
+        "On a Pokémon's page, Only in Japan is now Not in English and has every language. Tap a language to see just those. In Search, turn on Not in English to include them.",
+        "TCGplayer doesn't sell these, so about half have a price from eBay or Cardmarket, with its date. For the rest you can type in your own.",
+        "The camera knows them too.",
+        "The list and pictures come from PokéTruc (poketruc.com), a collector's catalog of art that was only printed in some languages."
+      ]
+    },
+    {
       "version": "2.0.0",
       "date": "2026-12-22",
       "title": "Scan cards, portfolios, conditions, cameos and Japan-only cards",
