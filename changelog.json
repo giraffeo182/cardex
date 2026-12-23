@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.8.0",
+      "date": "2026-12-23",
+      "title": "World Championships cards by their signature",
+      "notes": [
+        "The scanner now reads the player's signature on World Championships deck cards. A Steelix ex signed by Hiroki Yano comes up as that one, not every Steelix ex.",
+        "It knows 76 signatures, from the 2004 to 2024 decks, on 1,686 cards. It also uses the silver border, on cards that are normally yellow.",
+        "An ordinary copy no longer brings up the signed ones either. If it gets one wrong, Not it? Show look-alikes has the others.",
+        "It's surest with the signature in good light and no glare on it. The 2025 decks aren't covered yet."
+      ]
+    },
+    {
       "version": "2.7.0",
       "date": "2026-12-23",
       "title": "Value over time",

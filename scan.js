@@ -339,6 +339,106 @@ function tell(hits, rgba, w, h, scale) {
     .slice(0, 24).map(m => [m.a, m.b, judge(rgba, w, h, q, m)]);
 }
 
+/* ---- the World Championships decks' signatures */
+// Each is the ordinary card with one player's signature printed over the
+// bottom right of its art. signatures.py has what each player's looks like and
+// where it is on each card, so: take the ordinary card's own detail out of that
+// spot, and see how much what's left is like each of the signatures it could be.
+const signed = new Map(), ordinary = new Map();       // the ordinary card's id -> the spot, and its signed ones; a signed one's -> the ordinary one's
+function loadSigned(buf) {
+  const v = new DataView(buf), px = new Uint8Array(buf), looks = [];
+  if (v.getUint32(0) !== 0x43584731) throw new Error("not CXG1");
+  let o = 8;
+  for (let n = v.getUint16(4, true); n--;) {
+    const w = px[o], h = px[o + 1], t = new Float32Array(w * h);
+    let m = 0, l = 0;
+    for (let i = 0; i < t.length; i++) m += t[i] = px[o + 2 + i];
+    m /= t.length;
+    for (let i = 0; i < t.length; i++) l += (t[i] -= m) * t[i];
+    l = Math.sqrt(l) || 1;
+    for (let i = 0; i < t.length; i++) t[i] /= l;
+    looks.push({w, h, t}); o += 2 + w * h;
+  }
+  for (let n = v.getUint16(6, true); n--;) {
+    const id = v.getUint32(o, true), x = px[o + 4], y = px[o + 5] * 2, w = px[o + 6], h = px[o + 7], many = px[o + 8] & 127, yellow = px[o + 8] > 127, by = [];
+    const own = px.subarray(o + 9, o += 9 + (w * h + 1 >> 1));
+    for (let i = 0; i < many; i++, o += 9) by.push({id: v.getUint32(o, true), look: looks[v.getUint16(o + 4, true)], x: px[o + 6] - x, y: px[o + 7] * 2 - y, far: px[o + 8] & 127, wide: px[o + 8] > 127 ? 20 : 6});
+    for (const b of by) ordinary.set(b.id, id);
+    signed.set(id, {id, x, y, w, h, own, yellow, by});
+  }
+}
+// where (u, v) of the card is in the picture
+function spotAt([a, b, c, d], u, v) {
+  const sx = a[0] - b[0] + c[0] - d[0], sy = a[1] - b[1] + c[1] - d[1], x1 = b[0] - c[0], x2 = d[0] - c[0], y1 = b[1] - c[1], y2 = d[1] - c[1], z = x1 * y2 - x2 * y1 || 1e-9;
+  const g = (sx * y2 - x2 * sy) / z, k = (x1 * sy - sx * y1) / z, m = g * u + k * v + 1;
+  return [((b[0] - a[0] + g * b[0]) * u + (d[0] - a[0] + k * d[0]) * v + a[0]) / m, ((b[1] - a[1] + g * b[1]) * u + (d[1] - a[1] + k * d[1]) * v + a[1]) / m];
+}
+// [[a signed one's id, how much it's like its signature], ...], the likest first
+function whoSigned(rgba, w, h, q, m) {
+  const S = 6, W = m.w + 2 * S, H = m.h + 2 * S, n = m.w * m.h;
+  const A = m.plain ||= Float32Array.from({length: n}, (_, i) => ((i & 1 ? m.own[i >> 1] >> 4 : m.own[i >> 1] & 15) - 7.5) / 3.5);
+  let sa = 0, aa = 0;
+  for (let i = 0; i < n; i++) { sa += A[i]; aa += A[i] * A[i]; }
+  aa -= sa * sa / n;
+  // how well the ordinary card fits a picture of the spot, W wide, from there on
+  const fitAt = (pic, W, at) => {
+    let c = 0, s = 0, ss = 0, i = 0;
+    for (let y = 0; y < m.h; y++) for (let x = 0, p = at + y * W; x < m.w; x++, p++, i++) { const v = pic[p]; c += v * A[i]; s += v; ss += v * v; }
+    const cov = c - s * sa / n, k = Math.max(0, cov / (aa + 1e-6));
+    return {fit: cov / Math.sqrt(aa * (ss - s * s / n) + 1e-6), k, mean: (s - k * sa) / n};
+  };
+  let pic = detail(rgba, w, h, q, m.x - S, m.y - S, W, H), top = null, dx = 0, dy = 0;
+  for (let y = 0; y <= 2 * S; y++) for (let x = 0; x <= 2 * S; x++) { const f = fitAt(pic, W, y * W + x); if (!top || f.fit > top.fit) { top = f; dx = x - S; dy = y - S; } }
+  // the corners look() finds are a little off, so they're moved until the
+  // ordinary card's art fits the best: across, down, wider, taller, leaning
+  const cx = m.x + m.w / 2, cy = m.y + m.h / 2, by = [dx, dy, 0, 0, 0, 0];
+  const moved = b => [[0, 0], [CW, 0], [CW, CH], [0, CH]].map(([x, y]) => spotAt(q, (x + b[0] + b[2] * (x - cx) + b[3] * (y - cy)) / CW, (y + b[1] + b[4] * (x - cx) + b[5] * (y - cy)) / CH));
+  const look = b => { const p = detail(rgba, w, h, moved(b), m.x, m.y, m.w, m.h); return {...fitAt(p, m.w, 0), p}; };
+  top = look(by);
+  if (top.fit > .15) for (const step of [1, .5, .25]) for (let i = 0; i < 6; i++) for (const way of [1, -1]) {
+    const to = [...by];
+    to[i] += way * step * (i < 2 ? 1 : .02);
+    const f = look(to);
+    if (f.fit > top.fit) { top = f; by[i] = to[i]; break; }
+  }
+  const {k, mean} = top;
+  pic = top.p;
+  const left = new Float32Array(n);
+  for (let y = 0, i = 0; y < m.h; y++) for (let x = 0; x < m.w; x++, i++) left[i] = Math.min(1.2, Math.max(-1.2, pic[i] - mean - k * A[i]));
+  return m.by.map(b => {
+    const {w: tw, h: th, t} = b.look;
+    let best = 0, bx = 0, by = 0;
+    for (let y = Math.max(0, b.y - b.far); y <= Math.min(m.h - th, b.y + b.far); y++) for (let x = Math.max(0, b.x - b.wide); x <= Math.min(m.w - tw, b.x + b.wide); x++) {
+      let c = 0, s = 0, ss = 0;
+      for (let j = 0, i = 0; j < th; j++) for (let l = 0, p = (y + j) * m.w + x; l < tw; l++, p++, i++) { const v = left[p]; c += v * t[i]; s += v; ss += v * v; }
+      // shiny ink is lighter or darker than the art, depending on the light
+      const like = Math.abs(c) / Math.sqrt(ss - s * s / (tw * th) + 1e-6);
+      if (like > best) { best = like; bx = x; by = y; }
+    }
+    return [b.id, best - (b.far > 12 ? .05 : 0), bx + m.x, by + m.y];          // where it is on this one is a guess: anywhere near is more often a bit like it
+  }).sort((a, b) => b[1] - a[1]);
+}
+
+// how yellow its border is. These decks' are silver, whatever the ordinary card's is
+function yellowness(rgba, w, h, q) {
+  const all = [];
+  for (const [box, W, H] of [[[.07, .012, .93, .022], 40, 2], [[.07, .978, .93, .988], 40, 2], [[.017, .05, .03, .95], 2, 60], [[.97, .05, .983, .95], 2, 60]]) {
+    const v = part(rgba, w, h, q, box, W, H, false), n = W * H;
+    for (let i = 0; i < n; i++) { const r = v[i], g = v[n + i], b = v[2 * n + i]; all.push((Math.min(r, g) - b) / (Math.max(r, g, b) + 8)); }
+  }
+  return all.sort((a, b) => a - b)[all.length >> 1];
+}
+// for what look() found: [[the ordinary card's id, is its border yellow, how
+// yellow this one's is, whoSigned()'s answer], ...]
+function tellSigned(hits, rgba, w, h, scale) {
+  if (!at || !hits.length || !signed.size) return [];
+  const q = at.map(([x, y]) => [x * scale, y * scale]), ids = new Set();
+  for (const [id, s] of hits) if (s > hits[0][1] - .2 && ids.size < 5) { const o = signed.has(id) ? id : ordinary.get(id); if (o) ids.add(o); }
+  if (!ids.size) return [];
+  const yellow = yellowness(rgba, w, h, q);
+  return [...ids].map(id => [id, signed.get(id).yellow, yellow, whoSigned(rgba, w, h, q, signed.get(id)).map(([i, s]) => [i, s])]);
+}
+
 /* ---- foil, and the 1st Edition stamp */
 // Three small neural networks (and focused()'s numbers), taught with thousands of sellers' photos
 // (finish_train.py in PokeSniper). finish.bin: "CXF1", how long its description
@@ -443,10 +543,11 @@ if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage
     if (m.load) postMessage({ready: load(m.load)});
     else if (m.marks) loadMarks(m.marks);
     else if (m.nets) loadNets(m.nets);
+    else if (m.signed) loadSigned(m.signed);
     else {
       const hits = look(m.rgba, m.w, m.h, m.boxes);
-      postMessage({look: m.look, hits, told: tell(hits, m.big, m.bw, m.bh, m.bw / m.w), finish: finish(m.big, m.bw, m.bh, m.bw / m.w, m.finish)});
+      postMessage({look: m.look, hits, told: tell(hits, m.big, m.bw, m.bh, m.bw / m.w), signed: tellSigned(hits, m.big, m.bw, m.bh, m.bw / m.w), finish: finish(m.big, m.bw, m.bh, m.bw / m.w, m.finish)});
     }
   } catch (x) { postMessage({look: m.look, error: x.message}); }
 };
-else if (typeof module !== "undefined") module.exports = {load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node
+else if (typeof module !== "undefined") module.exports = {loadSigned, whoSigned, tellSigned, yellowness, signed, load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node

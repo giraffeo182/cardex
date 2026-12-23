@@ -1130,7 +1130,7 @@ function ownNote(c) {
 // with every card's, a few times a second, all on the phone. The best matches
 // line up below to open or add.
 const CAM = {worker: null, ready: null, stream: null, video: null, run: 0, look: 0, done: null, score: new Map(), idle: 0, still: false, opening: null,
-  fin: null, top: null, told: new Map(), all: "", again: null};           // its foil, the best match, which look-alike it is, show them all anyway, list a still picture's again
+  fin: null, top: null, told: new Map(), signed: new Map(), all: "", again: null};           // its foil, the best match, which look-alike it is, whose signature's on it, show them all anyway, list a still picture's again
 function scanner() {
   if (CAM.ready) return CAM.ready;
   return CAM.ready = (async () => {
@@ -1152,6 +1152,8 @@ function scanner() {
     if (got.error) throw new Error(got.error);
     // reading foil isn't needed to scan, so it goes on without if it can't be had
     try { const r = await fetch("finish.bin"), nets = r.ok && await r.arrayBuffer(); if (nets) CAM.worker.postMessage({nets}, [nets]); } catch {}
+    // nor are the World Championships signatures, and they're bigger, so nothing waits for them
+    fetch("signed.bin").then(r => r.ok && r.arrayBuffer()).then(b => b && CAM.worker?.postMessage({signed: b}, [b])).catch(() => {});
   })().catch(e => { CAM.ready = null; CAM.worker?.terminate(); CAM.worker = null; STAMPS.clear(); throw e; });
 }
 // Cards that look the same but for a stamp are told apart by the spot it's at
@@ -1349,7 +1351,7 @@ function viewScan() {
     <input type="file" id="take" accept="image/*" capture="environment" class="hidden"><input type="file" id="photo" accept="image/*" class="hidden"></div>`;
   setZoom(camZoom);
   CAM.score.clear();
-  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = null; CAM.told.clear();
+  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = null; CAM.told.clear(); CAM.signed.clear();
   $("#takephoto").onclick = () => $("#take").click();
   $("#usephoto").onclick = () => $("#photo").click();
   $("#take").onchange = $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
@@ -1386,19 +1388,57 @@ async function startCamera() {
     if (video.videoWidth && !sheetCard && !document.hidden) {
       const top = CAM.fin?.n > 6 && CAM.look % 3 ? null : CAM.top;        // it's slower, so less once it's known
       const got = await lookIn(video, ...framed(video), asksFor(top)).catch(() => null);
-      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}); }
+      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}, got.signed); }
     }
     await new Promise(ok => setTimeout(ok, 120));
   }
 }
 // each look moves the scores part of the way, so one bad one doesn't shuffle
+// A World Championships deck's card is the ordinary one with a player's
+// signature on it and a silver border. scan.js says how much it's like each
+// signature it could be, and how yellow the border is. With sellers' photos it
+// hadn't learned from, three looks each: 75 in 100 signed ones came out right (half
+// the ones taken for ordinary had no signature to see), and about 1 in 100
+// ordinary cards came out signed.
+// -> {plain, ids: whose it could be, likeliest first} when it's signed,
+// {not: [ordinary cards]} when it isn't, null when there's no telling
+function whoseDeck(signed, asked) {
+  for (const [plain, yellow, border, by] of signed) {
+    const was = asked ? null : CAM.signed.get(plain), mix = (a, b) => a == null ? b : a * .65 + b * .35;
+    CAM.signed.set(plain, {yellow, n: (was?.n || 0) + 1, border: mix(was?.border, border), by: new Map(by.map(([id, s]) => [id, mix(was?.by.get(id), s)]))});
+  }
+  let best = null;
+  const not = [];
+  for (const [plain, w] of CAM.signed) {
+    if (w.n < (asked ? 1 : 2) || !D.byId.has(plain)) continue;
+    // a silver border on a card that's yellow otherwise says it by itself, nearly
+    const silver = w.yellow ? Math.min(1, Math.max(0, (.28 - w.border) / .16)) : 0, need = w.yellow ? .36 - .14 * silver : .3;
+    const by = [...w.by].filter(([id]) => D.byId.has(id)).sort((a, b) => b[1] - a[1]);
+    if (!by.length) continue;
+    const over = by[0][1] - need;
+    if (over > 0 && over > (best?.over ?? 0)) best = {plain, over, ids: by.filter(([, s]) => s > by[0][1] - .05).map(([id]) => id).slice(0, 4)};
+    if (over < -.08 && silver < .5) not.push(plain);
+  }
+  return best || (not.length ? {not} : null);
+}
+function signedOnes(who, seen, hidden) {
+  const hide = id => { if (!seen.has(id)) return; if (!hidden.includes(id)) hidden.push(id); if (!CAM.all) seen.delete(id); };
+  const inDeck = c => c.ntl && c.of >= 0 && c.set.slug === "world-championship-decks";
+  if (who.not) {
+    for (const id of [...seen.keys()]) { const c = D.byId.get(id); if (inDeck(c) && who.not.includes(D.cards[c.of].id)) hide(id); }
+    return;
+  }
+  const top = Math.max(0, ...seen.values()), name = plainName(D.byId.get(who.plain));
+  for (const id of [...seen.keys()]) if (!who.ids.includes(id) && plainName(D.byId.get(id)) === name) hide(id);
+  who.ids.forEach((id, n) => { seen.set(id, top + .03 - n * .002); const k = hidden.indexOf(id); if (k >= 0) hidden.splice(k, 1); });
+}
 // the matches, and what isn't a card doesn't settle on one. In tests with real
 // photos nearly everything over .66 is right. asked: show the best there are
 const SURE = .66, TOLD = 2;
-function sawCards(hits, asked, told = [], finish = null) {
+function sawCards(hits, asked, told = [], finish = null, signed = []) {
   const now = new Map(hits);
   if (asked) CAM.score.clear();
-  if (asked || !hits.length) { CAM.told.clear(); CAM.top = null; }
+  if (asked || !hits.length) { CAM.told.clear(); CAM.signed.clear(); CAM.top = null; }
   // which of two that look the same: it takes a few looks that agree, or one that's sure
   for (const [a, b, v] of told) {
     const k = `${a}-${b}`, was = CAM.told.get(k), to = Math.max(-5, Math.min(5, v));
@@ -1416,11 +1456,13 @@ function sawCards(hits, asked, told = [], finish = null) {
   const first = [...seen].sort((a, b) => b[1] - a[1])[0], name = first && plainName(D.byId.get(first[0]));
   if (CAM.all && CAM.all !== name) CAM.all = "";                  // another card now
   if (!CAM.all) for (const id of hidden) seen.delete(id);
+  const who = whoseDeck(signed, asked);
+  if (who) signedOnes(who, seen, hidden);
   const list = () => [...seen].sort((a, b) => order(b) - order(a)).slice(0, 8);
   let best = list();
   // then its foil: what it isn't goes with the look-alikes
   const it = best[0] && D.byId.get(best[0][0]), base = it && plainOf(it);
-  const saw = it && sawFinish(it, finish && plainOf(finish.c) === base ? finish : null, asked), is = saw?.c ? saw : null;
+  const saw = !it || who?.ids ? null : sawFinish(it, finish && plainOf(finish.c) === base ? finish : null, asked), is = saw?.c ? saw : null;
   CAM.top = best[0]?.[1] > SURE || asked ? it : null;
   if (is) {
     const s = best[0][1];
@@ -1482,7 +1524,7 @@ async function scanPicture(cv, shown, sizes) {
   CAM.still = true;
   stopCamera();
   const run = CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
-  let told = [], finish = null, most = 0;
+  let told = [], signed = [], finish = null, most = 0;
   try {
     camMsg(`<div class="spin"></div><span>Looking…</span>`);
     await scanner();
@@ -1497,12 +1539,12 @@ async function scanPicture(cv, shown, sizes) {
       const first = got.hits[0]?.[1] > most ? D.byId.get(got.hits[0][0]) : null, ask = asksFor(first);
       if (need || ask) got = await look(ask);
       for (const [id, v] of got.hits) all.set(id, Math.max(v, all.get(id) || 0));
-      if (got.hits[0]?.[1] > most) { most = got.hits[0][1]; told = got.told; finish = ask && {c: first, ...got.finish}; }      // from where it's seen best
+      if (got.hits[0]?.[1] > most) { most = got.hits[0][1]; told = got.told; signed = got.signed; finish = ask && {c: first, ...got.finish}; }      // from where it's seen best
       if (!here()) return;
     }
     camMsg(again);
     $("#cammsg").prepend(shown);
-    CAM.again = () => sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true, told, finish);
+    CAM.again = () => sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true, told, finish, signed);
     CAM.again();
   } catch (e) { if (here()) camMsg(`<span>Couldn't look at that one: ${esc(e.message)}.</span>${again}`); }
 }
