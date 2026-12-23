@@ -167,7 +167,9 @@ select.sort { flex: none; width: 128px; min-width: 0; text-overflow: ellipsis; h
 @media (min-width: 760px) { .sheet .body { grid-template-columns: minmax(0, 420px) 1fr; align-items: start; } }
 .big { position: relative; width: min(100%, 420px, calc(62vh * 63 / 88)); margin: 0 auto; aspect-ratio: 63 / 88; border-radius: 14px; overflow: hidden; background: var(--panel2); touch-action: pan-y; }
 .big img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.big img.stamp, .card .art img.stamp { position: absolute; inset: auto; object-fit: fill; }
+.big .stamp, .card .art .stamp { position: absolute; inset: auto; object-fit: fill; }
+i.stamp { opacity: 0; }
+.up i.stamp { opacity: 1; }
 .note.mid { text-align: center; }
 .note.mid:empty { display: none; }
 .big img.hi { opacity: 0; transition: opacity .2s; }

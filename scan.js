@@ -18,6 +18,7 @@
  *      Edition stamp, ball: over 0 for Master Balls, under 0 for Poke
  *      Balls}, for what was asked. at: the card's corners, as shares of the
  *      picture's width and height.
+ *      {twins: twins.bin's} any time, twins_index.py's: those are in told too.
  * And: {labels: labels.bin's} any time, then {look, slab: {rgba, w, h, q}}, a
  *      picture of the card and what's above it with the card's corners in it:
  *      {look, slab: null, or readLabel()'s answer}.
@@ -343,6 +344,79 @@ function tell(hits, rgba, w, h, scale) {
     .slice(0, 24).map(m => [m.a, m.b, judge(rgba, w, h, q, m)]);
 }
 
+/* ---- old cards with the same picture */
+// Jungle's Pinsir is 9/64 as a holo, 25/64 without, and 29/130 in Base Set 2.
+// Foil washes out in the light, so what tells them apart is the number in the
+// corner, the set's symbol, and a bit the picture's background: how much each of
+// those is like each card's own (twins_index.py), wherever it fits best.
+const SPOTS = [[.79, .94, 300, 3, 14], [.83, .5, 200, 4, 9], [.1, .13, 80, 3, 4]];      // left, top, how wide the card is then, the contrast's reach, how far to look
+const twins = new Map(), groups = [];                 // card -> {id, group, holo, spots: [{w, h, v}, ...]}, and them by group
+function loadTwins(buf) {
+  const v = new DataView(buf), px = new Uint8Array(buf);
+  if (v.getUint32(0) !== 0x43585432) throw new Error("not CXT2");
+  for (let n = v.getUint32(4, true), o = 16; n--;) {
+    const t = {id: v.getUint32(o, true), group: v.getUint16(o + 4, true), holo: px[o + 6] & 1, base: px[o + 6] >> 1, spots: []}, many = px[o + 7] ? 3 : 2;
+    o += 8;
+    for (let k = 0; k < many; k++) {
+      const w = px[8 + 2 * k], h = px[9 + 2 * k], out = new Float32Array(w * h);
+      let m = 0, l = 0;
+      for (let i = 0; i < out.length; i++) m += out[i] = px[o + (i >> 1)] >> (i & 1 ? 4 : 0) & 15;
+      m /= out.length;
+      for (let i = 0; i < out.length; i++) l += (out[i] -= m) * out[i];
+      l = 1 / Math.sqrt(l || 1);
+      t.spots.push({w, h, v: out.map(p => p * l)});
+      o += out.length + 1 >> 1;
+    }
+    twins.set(t.id, t);
+    (groups[t.group] ||= []).push(t);
+  }
+}
+// how much spot n of the card in the picture is like that of each of these, 1 being the same
+function likeSpot(rgba, w, h, q, n, all) {
+  const [u, v, wide, box, far] = SPOTS[n], tall = wide * 1.4, x0 = Math.floor(u * wide + 1e-6) - far - box, y0 = Math.floor(v * tall + 1e-6) - far - box, {w: sw, h: sh} = all[0];
+  const W = sw + 2 * (far + box), H = sh + 2 * (far + box), g = part(rgba, w, h, q, [x0 / wide, y0 / tall, (x0 + W) / wide, (y0 + H) / tall], W, H, true, n > 1 ? 4 : 2);
+  // local contrast, from sums over everything above and left
+  const S = new Float64Array((W + 1) * (H + 1)), Q = new Float64Array(S.length), I = W + 1;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0, r = 0, z = 0; x < W; x++, i++) {
+    r += g[i]; z += g[i] * g[i];
+    S[(y + 1) * I + x + 1] = S[y * I + x + 1] + r; Q[(y + 1) * I + x + 1] = Q[y * I + x + 1] + z;
+  }
+  const k = 2 * box + 1, iw = W - 2 * box, ih = H - 2 * box, d = new Float32Array(iw * ih), sum = (T, x, y) => T[(y + k) * I + x + k] - T[y * I + x + k] - T[(y + k) * I + x] + T[y * I + x];
+  for (let y = 0, i = 0; y < ih; y++) for (let x = 0; x < iw; x++, i++) {
+    const m = sum(S, x, y) / (k * k);
+    d[i] = (g[(y + box) * W + x + box] - m) / (Math.sqrt(Math.max(0, sum(Q, x, y) / (k * k) - m * m)) + 12);
+  }
+  const best = all.map(() => -1), N = sw * sh, has = new Float32Array(N);
+  for (let dy = 0; dy <= 2 * far; dy++) for (let dx = 0; dx <= 2 * far; dx++) {
+    let m = 0, l = 0;
+    for (let y = 0, i = 0; y < sh; y++) for (let x = 0, p = (y + dy) * iw + dx; x < sw; x++, p++, i++) { const v = has[i] = d[p]; m += v; l += v * v; }
+    const by = 1 / Math.sqrt(l - m * m / N + 1e-6);
+    for (let j = 0; j < all.length; j++) {
+      const t = all[j].v;
+      let c = 0;
+      for (let i = 0; i < N; i++) c += has[i] * t[i];
+      if (c * by > best[j]) best[j] = c * by;
+    }
+  }
+  return best;
+}
+// for what look() found: [[one, other, over 0 when it's the other and under 0
+// for the one, as the log of the odds, 1], ...] for each two in a group
+function tellTwins(hits, rgba, w, h, scale) {
+  if (!at || !hits.length || !twins.size) return [];
+  // the corners it finds are a bit inside the real ones
+  const [cx, cy] = [0, 1].map(k => at.reduce((s, p) => s + p[k], 0) / 4), q = at.map(([x, y]) => [(cx + (x - cx) * 1.02) * scale, (cy + (y - cy) * 1.02) * scale]), near = new Set(hits.filter(([id, s]) => s > hits[0][1] - .2 && twins.has(id)).slice(0, 8).map(([id]) => twins.get(id).group)), out = [];
+  for (const n of [...near].slice(0, 2)) {
+    const all = groups[n], [num, sym, art] = all[0].spots.map((_, k) => likeSpot(rgba, w, h, q, k, all.map(t => t.spots[k])));
+    for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) {
+      // from 3,656 sellers' photos. Base Set has no symbol to compare
+      const more = (v, by, best) => (v[a] - v[b]) * (by + best * Math.max(v[a], v[b])), holo = all[a].holo - all[b].holo;
+      out.push([all[a].id, all[b].id, -(more(num, 11.6, 13.8) + (all[a].base || all[b].base ? 3.1 * (all[a].base - all[b].base) : more(sym, 5.4, 5.5)) + (holo ? 6.2 * (art[a] - art[b]) + .8 * holo : 0)), 1]);
+    }
+  }
+  return out;
+}
+
 /* ---- the World Championships decks' signatures */
 // Each is the ordinary card with one player's signature printed over the
 // bottom right of its art. signatures.py has what each player's looks like and
@@ -614,12 +688,13 @@ if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage
     else if (m.marks) loadMarks(m.marks);
     else if (m.nets) loadNets(m.nets);
     else if (m.signed) loadSigned(m.signed);
+    else if (m.twins) loadTwins(m.twins);
     else if (m.labels) labels = readNets(m.labels);
     else if (m.slab) postMessage({look: m.look, slab: readLabel(m.slab.rgba, m.slab.w, m.slab.h, m.slab.q)});
     else {
       const hits = look(m.rgba, m.w, m.h, m.boxes);
-      postMessage({look: m.look, hits, told: tell(hits, m.big, m.bw, m.bh, m.bw / m.w), signed: tellSigned(hits, m.big, m.bw, m.bh, m.bw / m.w), finish: finish(m.big, m.bw, m.bh, m.bw / m.w, m.finish), at: at && at.map(([x, y]) => [x / m.w, y / m.h])});
+      postMessage({look: m.look, hits, told: [...tell(hits, m.big, m.bw, m.bh, m.bw / m.w).filter(([a, b]) => !twins.has(a) || twins.get(a).group !== twins.get(b)?.group), ...tellTwins(hits, m.big, m.bw, m.bh, m.bw / m.w)], signed: tellSigned(hits, m.big, m.bw, m.bh, m.bw / m.w), finish: finish(m.big, m.bw, m.bh, m.bw / m.w, m.finish), at: at && at.map(([x, y]) => [x / m.w, y / m.h])});
     }
   } catch (x) { postMessage({look: m.look, error: x.message}); }
 };
-else if (typeof module !== "undefined") module.exports = {where: () => at, readLabel, loadLabels: b => { labels = readNets(b); }, loadSigned, whoSigned, tellSigned, yellowness, signed, load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node
+else if (typeof module !== "undefined") module.exports = {loadTwins, tellTwins, where: () => at, readLabel, loadLabels: b => { labels = readNets(b); }, loadSigned, whoSigned, tellSigned, yellowness, signed, load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node

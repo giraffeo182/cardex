@@ -2,6 +2,20 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.13.0",
+      "date": "2026-12-23",
+      "title": "Steadier scanning, and the right old card",
+      "notes": [
+        "Old cards with the same picture are told apart by the number in the corner, the set symbol and the background. A holo Jungle Pinsir (9/64) comes up first, not the plain one (25/64) or the Base Set 2 one.",
+        "It covers Base Set, Base Set 2, Jungle, Fossil, Team Rocket, Legendary Collection, Expedition, Aquapolis and Skyridge. When it can't read enough to be sure, it still shows both.",
+        "Unlimited cards don't show a 1st Edition stamp any more. TCGplayer's pictures from Shadowless to Neo Destiny are nearly all of 1st Editions, so Cardex takes the stamp off.",
+        "Matches stay put while you scan. The first one only changes when another card has clearly won for a few looks, and nothing moves while your finger is on it.",
+        "Fewer matches that are clearly another Pokémon.",
+        "The condition goes back to NM for each new card, instead of staying on the last one you picked.",
+        "Scanning a 1st Edition and then an Unlimited copy of the same card no longer mixes them up."
+      ]
+    },
+    {
       "version": "2.12.0",
       "date": "2026-12-23",
       "title": "A button to remove cards",

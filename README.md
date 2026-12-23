@@ -9,6 +9,8 @@ Add it to your home screen (Share → Add to Home Screen on iPhone, or Install a
 - `scan.js`: recognizes a card in a camera picture
 - `finish.bin`: what `scan.js` learned from photos: finding a card despite foil and glare, and three small neural networks for reverse holos, ball patterns and 1st Editions (`finish_train.py` in PokeSniper makes it)
 - `labels.bin`: three more, that read a graded card's label: whose it is, the grade and the cert number (`slabs/` in PokeSniper makes it)
+- `twins.bin`: the number, set symbol and background of old cards that share a picture, to tell them apart (`twins_index.py` in PokeSniper makes it)
+- `stamped/un-*.webp` and `stamped/unstamped.json`: patches that take the 1st Edition stamp off TCGplayer's pictures (`unstamp.py` in PokeSniper makes them)
 - `signed.bin`: the players' signatures on World Championships cards, and where they are on each (`signatures/` in PokeSniper makes it)
 - `changelog.json`: Cardex's version history, newest first, shown on its What's new page. Add an entry at the top for every change
 - `sw.js`: keeps the app on the phone so it opens instantly and offline

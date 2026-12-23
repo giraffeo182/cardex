@@ -163,6 +163,7 @@ const nameHay = c => c._n || (c._n = fold(`${c.name} ${c.v}`));
 async function openCache() { try { return await caches.open(DATA_CACHE); } catch { return null; } }
 
 async function boot() {
+  await Promise.race([unstamps, new Promise(ok => setTimeout(ok, 700))]);
   const cache = await openCache();
   const hit = cache && await cache.match(DATA + "dex.json").catch(() => null);
   if (hit) {
@@ -617,9 +618,26 @@ const STAMPED = {"ex-team-rocket-returns": [65.8, 38.3, 25, 6.8], "ex-deoxys": [
   "ex-unseen-forces": [73.8, 41.3, 18.6, 4.9], "ex-delta-species": [63.8, 41, 27.7, 4.6], "ex-legend-maker": [67.1, 39.5, 24.2, 6.2],
   "ex-holon-phantoms": [70.1, 38.9, 20.6, 7.3], "ex-crystal-guardians": [66.8, 37.5, 25.3, 7.9], "ex-dragon-frontiers": [59.6, 39.9, 32.5, 5.5],
   "ex-power-keepers": [66.2, 37.4, 24.7, 7.8]};
+// And TCGplayer's one picture of a card from Shadowless to Neo Destiny is nearly
+// always of a 1st Edition, so on any other the stamp's painted over: patches
+// from unstamp.py in PokeSniper, a set's one above the other
+const UNSTAMP = new Map();                   // card id -> [set, which patch, of how many, left, top]
+let unSize = null;
+const unstamps = fetch("stamped/unstamped.json").then(r => r.json()).then(d => {
+  unSize = d.size;
+  for (const [slug, all] of Object.entries(d.sets)) all.forEach(([id, x, y], n) => UNSTAMP.set(id, [slug, n, all.length, x, y]));
+}).catch(() => {});
+function stampOff(c, fin) {
+  const at = c.fin && UNSTAMP.get(c.id);
+  if (!at || "1F".includes(finOf(c, fin) || c.fin[0][0])) return "";
+  const [slug, n, of, x, y] = at;
+  return `<i class="stamp" style="left:${x}%;top:${y}%;width:${unSize[0]}%;height:${unSize[1]}%;background:url(stamped/un-${slug}.webp) 0 ${of > 1 ? 100 * n / (of - 1) : 0}%/100% ${100 * of}%"></i>`;
+}
+// not before the picture itself is there
+document.addEventListener("load", e => { if (e.target.closest?.(".art, .big")) e.target.parentNode.classList.add("up"); }, true);
 function stampOn(c, fin) {
   const at = STAMPED[c.set.slug];
-  if (!at || !c.fin || (finOf(c, fin) || c.fin[0][0]) !== "R") return "";
+  if (!at || !c.fin || (finOf(c, fin) || c.fin[0][0]) !== "R") return stampOff(c, fin);
   const [dx, dy] = c.dex.length ? [0, 0] : /Energy( [A-Z]{2})?$/.test(c.name.replace(/ \(.*/, "")) ? [5.2, 23] : [-2, 2.4];
   return `<img class="stamp" src="stamped/${c.set.slug}.webp" alt="" style="left:${at[0] + dx}%;top:${at[1] + dy}%;width:${at[2]}%;height:${at[3]}%">`;
 }
@@ -796,7 +814,7 @@ function colChanged(cards, typing) {
     if (t && CUR.tile) t.outerHTML = CUR.tile(c);
   }
   CUR.progress?.();
-  if (CUR.kind === "scan") CAM.draw?.();
+  if (CUR.kind === "scan") drawHits();
   if (sheetCard) {
     // nor while a price is being typed
     const boxes = $("#ownbox").querySelectorAll("input[data-copy]"), e = owned(sheetCard);
@@ -1330,9 +1348,19 @@ function ownNote(c) {
 // line up below to open or add.
 const CAM = {worker: null, ready: null, stream: null, video: null, run: 0, look: 0, done: null, score: new Map(), idle: 0, still: false, opening: null,
   fin: null, top: null, told: new Map(), signed: new Map(), slab: null, all: "", again: null};           // its foil, the best match, which look-alike it is, whose signature's on it, what its label says, show them all anyway, list a still picture's again
-// the condition + adds a card in. It stays picked from card to card, for a pile
-// of worn ones, till Cardex is opened again
-CAM.cond = "NM"; CAM.draw = null;
+// the condition + adds a card in: NM again for every new card. condFor: the card
+// it was picked for ("" when it was picked before there was one), condUsed: one
+// was added in it since
+CAM.finBy = new Map();                       // sawFinish()'s, by card, so going back and forth doesn't start it over
+CAM.cond = "NM"; CAM.condFor = ""; CAM.condUsed = false;
+// view: what's on the page, past: what the last few looks came to, hold: leave it
+// as it is till then, there's a finger on it
+CAM.view = null; CAM.past = []; CAM.hold = 0;
+CAM.away = 0;                                // looks in a row that saw something else
+function setCond(k, of = "") {
+  CAM.cond = k; CAM.condFor = of; CAM.condUsed = false;
+  if ($("#addas")) $("#addas").innerHTML = condPicks("data-as", k);
+}
 function scanner() {
   if (CAM.ready) return CAM.ready;
   return CAM.ready = (async () => {
@@ -1356,6 +1384,7 @@ function scanner() {
     try { const r = await fetch("finish.bin"), nets = r.ok && await r.arrayBuffer(); if (nets) CAM.worker.postMessage({nets}, [nets]); } catch {}
     try { const r = await fetch("labels.bin"), labels = r.ok && await r.arrayBuffer(); if (labels) CAM.worker.postMessage({labels}, [labels]); } catch {}
     // nor are the World Championships signatures, and they're bigger, so nothing waits for them
+    fetch("twins.bin").then(r => r.ok && r.arrayBuffer()).then(b => b && CAM.worker?.postMessage({twins: b}, [b])).catch(() => {});
     fetch("signed.bin").then(r => r.ok && r.arrayBuffer()).then(b => b && CAM.worker?.postMessage({signed: b}, [b])).catch(() => {});
   })().catch(e => { CAM.ready = null; CAM.worker?.terminate(); CAM.worker = null; STAMPS.clear(); throw e; });
 }
@@ -1488,13 +1517,17 @@ const FIN_SURE = .85;
 function sawFinish(c, got, asked) {
   const f = c && finishesOf(c);
   if (!f) { CAM.fin = null; return null; }
-  if (CAM.fin?.id !== f.c.id || asked) CAM.fin = {id: f.c.id, n: 0, foil: null, first: null, ball: null};
+  if (asked || !CAM.finBy.has(f.c.id)) CAM.finBy.set(f.c.id, {id: f.c.id, n: 0, foil: null, first: null, ball: null});
+  CAM.fin = CAM.finBy.get(f.c.id);
   const now = CAM.fin;
   if (got && (got.foil || got.first != null)) {
     now.n++;
     const mix = (was, v) => was == null ? v : was * .75 + v * .25;
     if (got.foil) now.foil = got.foil.map((v, i) => mix(now.foil?.[i], v));
-    if (got.first != null) now.first = mix(now.first, got.first);
+    // one that says the other counts for more: it may be another copy,
+    // and it's looked at closer again
+    if (now.first * got.first < 0) now.n = 3;
+    if (got.first != null) now.first = now.first * got.first < 0 ? (now.first + got.first) / 2 : mix(now.first, got.first);
     if (got.ball != null) now.ball = mix(now.ball, got.ball);
   }
   if (now.n < (asked ? 1 : 3)) return null;
@@ -1589,6 +1622,7 @@ function framed(video, grow = 1.5) {
 /* ---- the page */
 function viewScan() {
   setTitle("Scan a card", "");
+  setCond("NM");
   main.innerHTML = `<div class="scan"><div class="cam" id="cam"><div class="frame" id="frame"></div>
       <div class="camtools" id="camtools"><div class="zooms">${ZOOMS.map(z => `<button data-zoom="${z}">${z}×</button>`).join("")}</div>
         <button class="shutter" id="shutter" aria-label="Scan what's in the frame"></button></div>
@@ -1599,7 +1633,7 @@ function viewScan() {
     <input type="file" id="take" accept="image/*" capture="environment" class="hidden"><input type="file" id="photo" accept="image/*" class="hidden"></div>`;
   setZoom(camZoom);
   CAM.score.clear();
-  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = CAM.slab = CAM.gr = CAM.draw = null; CAM.told.clear(); CAM.signed.clear();
+  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = CAM.slab = CAM.view = null; CAM.past = []; CAM.finBy.clear(); CAM.told.clear(); CAM.signed.clear();
   $("#takephoto").onclick = () => $("#take").click();
   $("#usephoto").onclick = () => $("#photo").click();
   $("#take").onchange = $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
@@ -1611,17 +1645,18 @@ function viewScan() {
   $("#addas").onclick = e => {
     const b = e.target.closest("[data-as]");
     if (!b) return;
-    CAM.cond = b.dataset.as;
-    $("#addas").innerHTML = condPicks("data-as", CAM.cond);
-    CAM.draw?.(true);
+    setCond(b.dataset.as, CAM.view && !CAM.view.gone ? CAM.view.name : "");
+    drawHits(true);
   };
+  $("#hits").addEventListener("pointerdown", () => { CAM.hold = performance.now() + 900; });
+  $("#hits").addEventListener("scroll", () => { CAM.hold = performance.now() + 900; }, {passive: true});
   $("#hits").onclick = e => {
-    if (e.target.closest("[data-alike]")) { CAM.all = e.target.closest("[data-alike]").dataset.alike; CAM.again?.(); return; }
+    if (e.target.closest("[data-alike]")) { CAM.all = e.target.closest("[data-alike]").dataset.alike; CAM.hold = 0; CAM.now = true; CAM.again?.(); return; }
     const b = e.target.closest("[data-hit]");
     if (!b) return;
-    const c = D.cards[+b.dataset.hit];
-    if (e.target.closest(".own") && !(CAM.gr ? hasSlab(c, CAM.gr) : owned(c))) addCard(c, CAM.cond, CAM.fins?.get(c.id), CAM.gr);
-    else openCard(c, CAM.fins?.get(c.id), CAM.gr, CAM.gr ? null : CAM.cond);
+    const c = D.cards[+b.dataset.hit], {gr, fins, name} = CAM.view;
+    if (e.target.closest(".own") && !(gr ? hasSlab(c, gr) : owned(c))) { CAM.condFor = name; CAM.condUsed = true; addCard(c, CAM.cond, fins.get(c.id), gr); }
+    else openCard(c, fins.get(c.id), gr, gr ? null : CAM.cond);
   };
   startCamera();
 }
@@ -1695,11 +1730,20 @@ const SURE = .66, TOLD = 2;
 function sawCards(hits, asked, told = [], finish = null, signed = [], slab) {
   const now = new Map(hits);
   if (asked) CAM.score.clear();
-  if (asked || !hits.length) { CAM.told.clear(); CAM.signed.clear(); CAM.top = CAM.slab = null; }
+  if (asked || !hits.length) { CAM.told.clear(); CAM.finBy.clear(); CAM.signed.clear(); CAM.top = CAM.slab = null; }
+  // it's been taken away when two looks in a row see something else: the next may
+  // be another copy, so its stamp and foil are read again
+  const here = hits[0] && D.byId.get(hits[0][0]);
+  if (!asked && CAM.view) {
+    CAM.away = here && plainName(here) === CAM.view.name ? 0 : CAM.away + 1;
+    if (CAM.away === 2) { CAM.finBy.clear(); CAM.told.clear(); CAM.view.old = 10; if (CAM.condUsed) { setCond("NM"); drawHits(); } }
+  }
   // which of two that look the same: it takes a few looks that agree, or one that's sure
-  for (const [a, b, v] of told) {
+  for (const [a, b, v, twin] of told) {
+    // what's different is only the stamp in one's picture, which says nothing about the card
+    if (!twin && UNSTAMP.has(a) !== UNSTAMP.has(b)) continue;
     const k = `${a}-${b}`, was = CAM.told.get(k), to = Math.max(-5, Math.min(5, v));
-    CAM.told.set(k, [a, b, asked ? to : was ? was[2] * .7 + to * .3 : to * .6]);
+    CAM.told.set(k, [a, b, asked ? to : was ? was[2] * .7 + to * .3 : to * .6, twin]);
   }
   for (const [id, s] of CAM.score) { const v = s * .6 + (now.get(id) || .4) * .4; if (v < .5) CAM.score.delete(id); else CAM.score.set(id, v); }
   for (const [id, s] of now) if (!CAM.score.has(id)) CAM.score.set(id, asked ? s : s * .85);
@@ -1711,11 +1755,18 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab) {
   // only when the one it lost to is there itself
   const hidden = [...out].filter(([lost, won]) => seen.has(lost) && seen.has(won) && !out.has(won)).map(([lost]) => lost);
   const first = [...seen].sort((a, b) => b[1] - a[1])[0], name = first && plainName(D.byId.get(first[0]));
-  if (CAM.all && CAM.all !== name) CAM.all = "";                  // another card now
   if (!CAM.all) for (const id of hidden) seen.delete(id);
   const who = whoseDeck(signed, asked);
   if (who) signedOnes(who, seen, hidden);
-  const list = () => [...seen].sort((a, b) => order(b) - order(a)).slice(0, 8);
+  const list = () => {
+    const all = [...seen].sort((a, b) => order(b) - order(a)).slice(0, 8);
+    // old ones with the same picture: the likelier first, even when it isn't sure
+    for (const [a, b, v, twin] of CAM.told.values()) if (twin && Math.abs(v) > .3) {
+      const i = all.findIndex(([id]) => id === (v > 0 ? a : b)), k = all.findIndex(([id]) => id === (v > 0 ? b : a));
+      if (i >= 0 && k > i) [all[i], all[k]] = [[all[k][0], all[i][1]], [all[i][0], all[k][1]]];
+    }
+    return all;
+  };
   let best = list();
   // then its foil: what it isn't goes with the look-alikes
   const it = best[0] && D.byId.get(best[0][0]), base = it && plainOf(it);
@@ -1738,29 +1789,85 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab) {
   // (a few come both holo and not, with a reverse holo too: which of those isn't checked)
   const both = c => ["N", "H"].every(k => c.fin.some(([f]) => f === k));
   const finHere = c => is && c === is.c && c.fin ? is.fin || (both(c) ? "" : c.fin[0][0]) : "";
-  CAM.fins = new Map(is && is.c.fin ? [[is.c.id, is.fin]] : []);
   const top = best[0]?.[1] || 0, sure = top > SURE, show = sure || (asked && top > .4);
   // another card, or none: the last one's label doesn't count any more
   const of = show && it ? plainName(it) : "";
   if (CAM.slab && CAM.slab.of !== of) CAM.slab = null;
-  const gr = CAM.gr = of ? sawLabel(slab, asked, of) : null;
-  $("#foundmsg").textContent = sure ? (top > .8 ? "Found it" : "Looks like one of these") + (gr ? gr.g ? `: ${gradeName(gr)}` : `, graded by ${gr.co}` : "") : !asked ? "Hold it 10 inches away" : show ? "Not sure. Best guesses:" : "Couldn't find a card in that one";
-  $("#frame").classList.toggle("on", sure);
-  if (sure) while (best.at(-1)[1] < top - .2) best.pop();   // nothing that's clearly not it
-  const more = CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length;
-  const ids = show ? best.map(([id]) => id + finHere(D.byId.get(id))).join() + "+" + more + (gr ? `+${gr.co} ${gr.g} ${gr.cert}` : "") : "", box = $("#hits");
-  if (box.dataset.ids === ids) return;
-  box.dataset.ids = ids;
-  box.scrollLeft = 0;
-  $("#addas").classList.toggle("off", !!gr);       // a slab's grade says it
-  // fetch: get what they sell for in the condition picked, then draw them again
-  CAM.draw = fetch => {
-    if (!box.isConnected) return;
-    box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); const f = finHere(c); return tile(c, c.v || (f ? FIN[f][1] : c.set.name), f, gr, CAM.cond).replace("data-i=", "data-hit="); }).join("") + (more ? `<button class="alike" data-alike="${esc(name)}">Not it? Show ${more} look-alike${more > 1 ? "s" : ""}</button>` : "") : "";
-    const need = fetch && show && CAM.cond !== "NM" && !gr ? best.map(([id]) => D.byId.get(id)).filter(c => !CV.has(c.id)) : [], draw = CAM.draw;
-    if (need.length) Promise.all(need.map(condFor)).then(() => { if (CAM.draw === draw) draw(); });
-  };
-  CAM.draw(true);
+  const gr = of ? sawLabel(slab, asked, of) : null;
+  // nothing that's clearly not it. Only 1 in 20 times did another Pokemon come within .12
+  if (sure) best = best.filter(([id, v]) => v >= top - (plainName(D.byId.get(id)) === name ? .2 : .12));
+  steady(!show ? null : {name, sure, gr, more: CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length,
+    fins: new Map(is && is.c.fin ? [[is.c.id, is.fin]] : []), cards: best.map(([id]) => ({id, f: finHere(D.byId.get(id))}))}, asked);
+}
+// What's on the page follows the looks, but not every one: when it can't settle
+// on a card they go back and forth, and a card that moves can't be tapped. So
+// the first one stays till another's been first a few looks in a row, others
+// that keep coming up are added after it, and it all stays when the card's gone,
+// till the next one.
+const PAST = 8;
+function steady(v, asked) {
+  const was = CAM.view, past = CAM.past, now = CAM.now || asked;
+  const key = x => x.cards[0].id + x.cards[0].f, has = (x, id) => x.cards.some(c => c.id === id);
+  if (asked) past.length = 0;
+  past.push(v);
+  if (past.length > PAST) past.shift();
+  const run = f => { let n = 0; while (n < past.length && f(past[past.length - 1 - n])) n++; return n; };
+  if (!v) {
+    if (asked) { CAM.view = null; drawHits(); }
+    else if (was && !was.gone && run(p => !p) >= PAST) was.gone = true;
+    return say(asked);
+  }
+  if (performance.now() < CAM.hold && !asked) return;
+  CAM.now = false;
+  // which version it is stays too once it's known, or till another copy's had time
+  // to be read (old: how many more looks that is)
+  if (was && v.cards[0].f) was.old = null;
+  if (was && (was.old == null || was.old-- > 0) && v.cards[0].id === was.cards[0].id && !v.cards[0].f && was.cards[0].f) { v.cards[0].f = was.cards[0].f; if (was.fins.has(v.cards[0].id)) v.fins = was.fins; }
+  if (!was || was.gone || now || key(v) !== key(was)) {
+    // one that's still in the running keeps its place longer than one that's gone
+    const need = !was || now ? 1 : has(v, was.cards[0].id) ? 5 : 3;
+    if (run(p => p && key(p) === key(v)) >= need) {
+      const next = !was || was.gone || asked || was.name !== v.name;
+      if (was && was.name !== v.name) CAM.all = "";
+      // another card: its condition is its own
+      if (next) { if (CAM.condFor && (CAM.condFor !== v.name || CAM.condUsed)) setCond("NM"); else CAM.condFor = CAM.cond === "NM" ? "" : v.name; }
+      CAM.view = v;
+      $("#hits").scrollLeft = 0;
+      drawHits(true);
+      return say();
+    }
+  }
+  const times = id => past.filter(p => p && has(p, id)).length;
+  const kept = was.cards.filter((c, n) => !n || run(p => p && !has(p, c.id)) < 4), more = v.cards.filter(c => !has(was, c.id) && times(c.id) >= 4);
+  const cards = [...kept, ...more].slice(0, 8), same = key(v) === key(was), label = g => g ? `${g.co} ${g.g}` : "";
+  const other = same && run(p => p && key(p) === key(was) && label(p.gr) === label(v.gr)) >= 2;
+  const changed = cards.length !== was.cards.length || more.length || (same && v.more !== was.more && run(p => p && p.more === v.more) >= 3) || (other && label(was.gr) !== label(v.gr));
+  if (other) was.gr = v.gr;                  // and its number, once that's read
+  if (!changed) return;
+  was.cards = cards;
+  if (same) was.more = v.more;
+  drawHits(true);
+  say();
+}
+function say(asked) {
+  const v = CAM.view, on = !!v && !v.gone;
+  $("#frame").classList.toggle("on", on && v.sure);
+  $("#foundmsg").textContent = !v ? (asked ? "Couldn't find a card in that one" : "Hold it 10 inches away") : v.gone ? "Last one scanned" : !v.sure ? "Not sure. Best guesses:"
+    : (v.cards.length > 1 ? "Looks like one of these" : "Found it") + (v.gr ? v.gr.g ? `: ${gradeName(v.gr)}` : `, graded by ${v.gr.co}` : "");
+}
+// fetch: get what they sell for in the condition picked, then draw them again
+function drawHits(fetch) {
+  const box = $("#hits"), v = CAM.view;
+  if (!box) return;
+  $("#addas").classList.toggle("off", !!v?.gr);      // a slab's grade says it
+  const all = !v ? [] : v.cards.map(({id, f}) => { const c = D.byId.get(id); return tile(c, c.v || (f ? FIN[f][1] : c.set.name), f, v.gr, CAM.cond).replace("data-i=", "data-hit="); });
+  if (v?.more) all.push(`<button class="alike" data-alike="${esc(v.name)}">Not it? Show ${v.more} look-alike${v.more > 1 ? "s" : ""}</button>`);
+  // the ones that are the same stay as they are, so their pictures don't blink
+  const old = new Map([...box.children].map(el => [el.made, el]));
+  const next = all.map(html => { let el = old.get(html); if (!el) { const t = document.createElement("template"); t.innerHTML = html; el = t.content.firstElementChild; el.made = html; } return el; });
+  if (next.length !== box.children.length || next.some((el, n) => el !== box.children[n])) box.replaceChildren(...next);
+  const need = fetch && v && CAM.cond !== "NM" && !v.gr ? v.cards.map(x => D.byId.get(x.id)).filter(c => !CV.has(c.id)) : [];
+  if (need.length) Promise.all(need.map(condFor)).then(() => drawHits());
 }
 const again = `<button class="btn" data-cam>Scan another</button>`;
 // the shutter: keep what's in the frame now and give the best guesses for it
@@ -1822,7 +1929,7 @@ async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
     CAM.again();
   } catch (e) { if (here()) camMsg(`<span>Couldn't look at that one: ${esc(e.message)}.</span>${again}`); }
 }
-document.addEventListener("click", e => { if (e.target.closest("[data-cam]")) { CAM.still = false; CAM.all = ""; CAM.again = null; CAM.score.clear(); sawCards([]); startCamera(); } });
+document.addEventListener("click", e => { if (e.target.closest("[data-cam]")) { CAM.still = false; CAM.all = ""; CAM.again = CAM.view = null; CAM.past = []; CAM.score.clear(); sawCards([]); drawHits(); startCamera(); } });
 document.addEventListener("visibilitychange", () => {
   if (CUR.kind !== "scan" || CAM.still) return;         // a picture's being looked at: the camera waits
   if (document.hidden) stopCamera(); else startCamera();
@@ -1937,7 +2044,7 @@ function tcgUrl(c) {
 }
 const sheetKind = c => sheetFin ? FIN[sheetFin][0] : mainPrinting(c, CV.get(c.id)) || (c.fin ? FIN[c.fin[0][0]][0] : null);
 // what's changed by picking another version or condition
-const drawnNote = c => stampOn(c, sheetFin) ? "There's no picture of the stamped one, so Cardex drew the stamp on." : "";
+const drawnNote = c => stampOff(c, sheetFin) ? "The picture was of a 1st Edition, so Cardex took the stamp off." : stampOn(c, sheetFin) ? "There's no picture of the stamped one, so Cardex drew the stamp on." : "";
 function drawPicked(c) {
   $("#stamp").innerHTML = stampOn(c, sheetFin);
   $("#drawn").innerHTML = drawnNote(c);
