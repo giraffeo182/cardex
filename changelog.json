@@ -2,6 +2,21 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.15.0",
+      "date": "2026-12-23",
+      "title": "Japanese cards",
+      "notes": [
+        "Scan a Japanese card and you get the Japanese card, with its own set, number and price, instead of the English one with the same picture.",
+        "Every Japanese card is in Cardex now: about 30,700 in 455 sets. They're under Japanese on the Sets page, and each Pokémon has a Japanese tab. In Search, turn on Other languages to include them.",
+        "When Japan printed the same picture in more than one set, the scanner reads the number at the bottom to pick the right one.",
+        "The scanner looks at the foil of Japanese cards too (Poké Ball, Master Ball, mirror). When it can't settle on one, it lists the likely ones.",
+        "If it can't tell whether a card is Japanese or English, it shows both.",
+        "Fixed: after a lot of scanning, a signed World Championships card could get stuck at the front of every match.",
+        "Korean cards still come up as the English one, and it says so. Chinese cards aren't in Cardex either, and can come up as the English or the Japanese one.",
+        "Some Japanese cards have no picture of their own. Those show the regular or English one, with a note."
+      ]
+    },
+    {
       "version": "2.14.0",
       "date": "2026-12-23",
       "title": "Reads the number on old cards properly",

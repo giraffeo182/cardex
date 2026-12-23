@@ -6,7 +6,7 @@
  * background.
  *
  * Pages live in the address's #: #/sets, #/set/<slug>, #/dex, #/mon/<number>
- * (and /cameos, /japan), #/scan, #/search, #/col, and ?c=<TCGplayer id> for a
+ * (and /cameos, /prints, /japan), #/scan, #/search, #/col, and ?c=<TCGplayer id> for a
  * card's close-up, so the phone's back button does what you'd expect.
  *
  * The collection is kept on the phone and nowhere else: see "collection".
@@ -33,7 +33,8 @@ const cardImg = (id, size = "200w") => `https://tcgplayer-cdn.tcgplayer.com/prod
 // a card's picture: TCGplayer's, or for one it doesn't sell (c.x, see setData)
 // PokéTruc's; its name on a blank when there isn't one
 const blank = c => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 279"><rect width="200" height="279" fill="#8886"/><g fill="#888" font-family="sans-serif" text-anchor="middle"><text x="100" y="132" font-size="16" font-weight="bold">${esc(c.name)}</text><text x="100" y="156" font-size="13">No picture</text></g></svg>`);
-const pic = (c, big) => !c.x ? cardImg(c.id, big ? "in_1000x1000" : "200w")
+// (c.pic: the card whose picture's shown for one TCGplayer has none of, null for a blank)
+const pic = (c, big) => c.pic !== undefined ? (c.pic ? pic(c.pic, big) : blank(c)) : !c.x ? cardImg(c.id, big ? "in_1000x1000" : "200w")
   : c.x.pic ? `https://poketruc.com/cards/${big ? "" : "thumbs/"}${encodeURIComponent(c.x.pic)}.avif` : blank(c);
 const SPRITES = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon";
 const sprite = n => `${SPRITES}/${n}.png`;
@@ -95,6 +96,13 @@ function setData(doc) {
     c.fin = [...letters].map((l, n) => [l, n ? f[k + 1 + n] || null : c.p]);
     k += 1 + letters.length;
   }
+  // the ones that aren't in English in any form, and the Japanese cards each English
+  // one could be (japanese.py): see japaneseOf()
+  const same = new Map();
+  for (const c of cards) if (c.set.jp && (c.set.ww || !doc.jpn)) c.only = true;
+  for (let i = 0, n = 0; n < (doc.jpn?.only.length || 0); n++) cards[i += doc.jpn.only[n]].only = true;
+  for (let n = 0, all = doc.jpn?.bare || []; n < all.length; n += 2) cards[all[n]].pic = cards[all[n + 1]] || null;
+  for (let n = 0, all = doc.jpn?.same || []; n < all.length; n += 2) for (const i of all[n]) same.set(i, same.has(i) ? [...same.get(i), ...all[n + 1]] : all[n + 1]);
   const bySet = sets.map(() => []), byDex = new Map(), repsOf = new Map(), byId = new Map(), byKey = new Map();
   for (const c of cards) {
     bySet[c.set.i].push(c);
@@ -108,11 +116,12 @@ function setData(doc) {
   const byAge = list => list.reverse().sort((a, b) => a.date.localeCompare(b.date));
   // the ones not in English apart, and the cards each Pokémon is only in the
   // picture of (its cameos), with how ("silhouette", or "")
-  const japan = new Map(), cameos = new Map(), pictured = new Map();
+  const japan = new Map(), prints = new Map(), cameos = new Map(), pictured = new Map();
   for (const [n, list] of byDex) {
     byAge(list);
-    const jp = list.filter(c => c.set.jp);
-    if (jp.length) { japan.set(n, jp); byDex.set(n, list.filter(c => !c.set.jp)); }
+    const jp = list.filter(c => c.set.jp), only = jp.filter(c => c.only);
+    if (only.length) japan.set(n, only);
+    if (jp.length) { prints.set(n, jp.filter(c => !c.set.ww)); byDex.set(n, list.filter(c => !c.set.jp)); }
   }
   for (const [n, flat] of Object.entries(doc.cam || {})) {
     const list = [];
@@ -126,7 +135,7 @@ function setData(doc) {
   }
   const mons = new Map();
   for (const g of doc.gens) for (const [n, name, count] of g.mons) mons.set(n, {n, name, count, gen: g.gen, region: g.region});
-  D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, byKey, mons, japan, cameos, pictured, gens: doc.gens, eras: doc.eras};
+  D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, byKey, mons, same, japan, prints, cameos, pictured, gens: doc.gens, eras: doc.eras};
   applyMyPrices();
 }
 // Where a card's price comes from (build_dex.py): 0 TCGplayer's market price,
@@ -327,7 +336,8 @@ function viewSets() {
     const words = fold(f.q).split(/\s+/).filter(Boolean);
     const ok = s => words.every(w => fold(`${s.name} ${s.code || ""} ${s.era}`).includes(w));
     // sets with a logo by era, then the rest (promos, kits, reprint groups)
-    const japan = D.sets.filter(s => s.jp && !s.ww && ok(s)), world = new Map();
+    const japan = D.sets.filter(s => s.jp && !s.ww && ok(s)), world = new Map(), years = new Map();
+    for (const s of japan) { const y = s.date.slice(0, 4) || "No date"; years.set(y, [...(years.get(y) || []), s]); }
     for (const s of D.sets) if (s.ww && ok(s)) world.set(s.ww, [...(world.get(s.ww) || []), s]);
     const eras = D.eras.filter(e => !e.jp).map(e => ({name: e.name, sets: e.sets.map(i => D.sets[i]).filter(ok)}));
     const main_ = eras.map(e => [e, e.sets.filter(isMain)]).filter(([, s]) => s.length);
@@ -335,7 +345,8 @@ function viewSets() {
     list.innerHTML = main_.map(([e, s]) => `<section class="era"><h2>${esc(e.name)}</h2><div class="sgrid">${s.map(tile).join("")}</div></section>`).join("") +
       (more.length ? `<section class="era"><h2>Promos, kits &amp; reprints</h2>${more.map(([e, s]) =>
         `<h3>${esc(e.name)}</h3><div class="sgrid bare">${s.map(tile).join("")}</div>`).join("")}</section>` : "") +
-      (japan.length ? `<section class="era"><h2>Only in Japan</h2><h3>Cards that were never printed in English</h3><div class="sgrid bare tall">${japan.map(tile).join("")}</div></section>` : "") +
+      (years.size ? `<section class="era"><h2>Japanese</h2>${[...years].map(([y, s]) =>
+        `<h3>${esc(y)}</h3><div class="sgrid bare tall">${s.map(tile).join("")}</div>`).join("")}</section>` : "") +
       (world.size ? `<section class="era"><h2>Only in other languages</h2>${[...world].map(([l, s]) =>
         `<h3>${esc(l)}</h3><div class="sgrid bare tall">${s.map(tile).join("")}</div>`).join("")}</section>` : "") ||
       `<div class="empty">No sets match.</div>`;
@@ -431,8 +442,8 @@ async function drawSetGraph(cards) {
 function viewMon(n, sub) {
   const m = D.mons.get(n);
   if (!m) return location.replace("#/dex");
-  const cameos = D.cameos.get(n) || [], japan = D.japan.get(n) || [];
-  const parts = [["", "Cards", m.count], ["cameos", "Cameos", cameos.length], ["japan", "Not in English", japan.length]];
+  const cameos = D.cameos.get(n) || [], japan = D.japan.get(n) || [], prints = D.prints.get(n) || [];
+  const parts = [["", "Cards", m.count], ["cameos", "Cameos", cameos.length], ["prints", "Japanese", prints.length], ["japan", "Not in English", japan.length]];
   const note = c => D.pictured.get(c.i)?.find(x => x.n === n)?.note;
   setTitle(m.name, dexNo(n));
   cardList({
@@ -441,10 +452,10 @@ function viewMon(n, sub) {
       <div class="seg">${parts.map(([k, t, c]) => `<button class="${k === sub ? "on" : ""}" data-seg="${k}" ${c || k === sub || !k ? "" : "disabled"}>${t}<span>${c.toLocaleString()}</span></button>`).join("")}</div>
       ${sub === "cameos" ? `<div class="note pad">Cards with ${esc(m.name)} in the picture that aren't ${esc(m.name)} cards. From RotomAmiti's Cameo Pokémon Card Database.</div>`
         : sub === "japan" ? `<div class="note pad">${esc(m.name)} cards that were never printed in English.</div>` : ""}`,
-    base: sub === "cameos" ? cameos : sub === "japan" ? japan : D.byDex.get(n) || [],
+    base: sub === "cameos" ? cameos : sub === "prints" ? prints : sub === "japan" ? japan : D.byDex.get(n) || [],
     kind: "mon", placeholder: `Search ${sub === "cameos" ? `${m.name} cameos` : `${m.name} cards`}`, showSet: () => true,
     subOf: sub === "cameos" ? c => note(c) ? `${note(c)} · ${c.set.name}` : c.set.name : null, langs: sub === "japan",
-    empty: sub === "cameos" ? `No ${esc(m.name)} cameos found.` : `No ${esc(m.name)} cards ${sub ? "that aren't in English" : "yet"}.`, progress: true,
+    empty: sub === "cameos" ? `No ${esc(m.name)} cameos found.` : `No ${esc(m.name)} cards ${sub === "prints" ? "in Japanese" : sub ? "that aren't in English" : "yet"}.`, progress: true,
   });
   $(".seg").onclick = e => {
     const b = e.target.closest("[data-seg]");
@@ -493,7 +504,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     const opts = [["variants", "Variants", base.filter(c => c.v && okN(c) && okR(c)).length],
                   ["reprints", "Reprints", base.filter(c => rep(c) && okV(c) && okN(c)).length],
                   ["ntl", "Not legal", base.filter(c => c.ntl && okV(c) && okR(c)).length],
-                  ["japan", "Not in English", search ? base.filter(c => c.set.jp).length : 0]].filter(o => filters && o[2]);
+                  ["japan", "Other languages", search ? base.filter(c => c.set.jp).length : 0]].filter(o => filters && o[2]);
     let list = tog = base.filter(c => okV(c) && okN(c) && okR(c) && okJ(c));
     if (kind === "set") drawSetGraph(tog);
     // which language, among the ones that aren't in English
@@ -1351,6 +1362,7 @@ const CAM = {worker: null, ready: null, stream: null, video: null, run: 0, look:
 // the condition + adds a card in: NM again for every new card. condFor: the card
 // it was picked for ("" when it was picked before there was one), condUsed: one
 // was added in it since
+CAM.turn = 0; CAM.tongue = null; CAM.nums = new Map();    // what language it's in, and how well each card's number fits: sawTongue(), sawNumbers()
 CAM.finBy = new Map();                       // sawFinish()'s, by card, so going back and forth doesn't start it over
 CAM.cond = "NM"; CAM.condFor = ""; CAM.condUsed = false;
 // view: what's on the page, past: what the last few looks came to, hold: leave it
@@ -1382,6 +1394,7 @@ function scanner() {
     if (got.error) throw new Error(got.error);
     // reading foil isn't needed to scan, so it goes on without if it can't be had
     try { const r = await fetch("finish.bin"), nets = r.ok && await r.arrayBuffer(); if (nets) CAM.worker.postMessage({nets}, [nets]); } catch {}
+    try { const r = await fetch("words.bin"), words = r.ok && await r.arrayBuffer(); if (words) CAM.worker.postMessage({reader: words}, [words]); } catch {}
     try { const r = await fetch("labels.bin"), labels = r.ok && await r.arrayBuffer(); if (labels) CAM.worker.postMessage({labels}, [labels]); } catch {}
     // nor are the World Championships signatures, and they're bigger, so nothing waits for them
     fetch("twins.bin").then(r => r.ok && r.arrayBuffer()).then(b => b && CAM.worker?.postMessage({twins: b}, [b])).catch(() => {});
@@ -1471,6 +1484,85 @@ async function numberIn(img, at) {
   return num ? (await askWorker({num}, [num.rgba.buffer])).told : [];
 }
 
+/* ---- a card that isn't in English */
+// The picture's the same in every language, so the camera finds the English card
+// whichever it is. scan.js says what the writing's most like ([English, Japanese,
+// Korean, Chinese]), and then the Japanese cards with the same text are shown.
+const TONGUES = ["English", "Japanese", "Korean", "Chinese"];
+async function tongueIn(img, at) {
+  const card = cutOut(img, at, [-.03, -.03, 1.03, 1.03], 480);
+  return card && (await askWorker({words: card}, [card.rgba.buffer])).tongue;
+}
+// what the looks so far come to: [its language, how surely], null when there's no telling
+function sawTongue(got, asked) {
+  if (asked) CAM.tongue = null;
+  if (got) { const was = CAM.tongue; CAM.tongue = {n: (was?.n || 0) + 1, v: was ? was.v.map((x, i) => x * .65 + got[i] * .35) : got}; }
+  if (!CAM.tongue) return null;
+  // the number says it too: of those photos, a Japanese card's fits a Japanese one better
+  // than the English card's own in 92 of 100, and an English one's in 7
+  const v = [...CAM.tongue.v];
+  v[0] -= Math.max(-2.5, Math.min(2.5, (CAM.nums.over || 0) / 10));
+  const e = v.map(Math.exp), sum = e.reduce((a, b) => a + b), k = v.indexOf(Math.max(...v)), p = e[k] / sum;
+  CAM.tongue.p = e.map(x => x / sum);
+  // of sellers' photos it hadn't seen, none of 157 English cards came to .5 Japanese, and 259 of 272 Japanese ones did
+  if (p > (k > 1 || (CAM.tongue.n < 2 && !asked) ? .7 : .55)) return [TONGUES[k], p];
+  // not English, and no telling which: there are far more Japanese ones
+  const [en, jp] = CAM.tongue.p;
+  return (CAM.nums.over > 4 && en < .15) || (en < .12 && jp > .4 && (asked || CAM.tongue.n > 1)) ? ["Japanese", 1 - e[0] / sum] : null;
+}
+// the Japanese cards an English one could be, the likeliest first: [[card, how
+// unlikely]...]. A picture often came out again a year or two later in a set of
+// high rarities, so it's the one of the same sort that came out just before
+// the English one; its number says it for certain (numbersIn)
+const sortOf = c => {
+  const r = c.r, n = c.name;
+  if (c.set.jp) return /Special Art|Character Super/.test(r) ? "alt" : /Art Rare|Character Rare/.test(r) ? "art" : /Shiny/.test(r) ? "shiny" : /^(Hyper|Ultra|Mega Ultra) Rare$/.test(r) ? "gold" : r === "Super Rare" ? "full" : "";
+  return /Special Illustration/.test(r) || /Alternate/.test(n) ? "alt" : /Illustration/.test(r) || /^(TG|GG)/.test(c.num) ? "art" : /Shiny/.test(r) ? "shiny"
+    : /hyper|rainbow|secret/i.test(r + n) ? "gold" : /Full Art/.test(n) || (r === "Ultra Rare" && c.set.date >= "2023-03") ? "full" : "";
+};
+const monthOf = d => /^\d{4}-\d\d/.test(d) ? d.slice(0, 4) * 12 + +d.slice(5, 7) : 0;
+function japaneseOf(c) {
+  if (c.jpn) return c.jpn;
+  const its = sortOf(c), at = monthOf(c.set.date);
+  return c.jpn = [...new Set(D.same.get(c.i) || [])].map(i => D.cards[i]).map(j => {
+    const sort = sortOf(j), both = [its, sort].sort().join(), when = monthOf(j.set.date), gap = at && when ? at - when : 12;
+    return [j, (its === sort ? 0 : both === "alt,full" ? .4 : both === "full,gold" ? .5 : 1) + .8 * (gap >= 0 && gap <= 9 ? 0 : Math.min(1, (Math.abs(gap - 4.5) - 4.5) / 36))
+      + (/\(/.test(j.name) ? .25 : 0) + (/-P$/i.test(j.num) ? .15 : 0)];
+  }).sort((a, b) => a[1] - b[1]);
+}
+// hits: [[card id, how alike]...] -> the same with the Japanese cards instead
+function inJapanese(hits) {
+  const out = new Map(), top = hits[0]?.[1] || 0, put = (c, s) => out.set(c.id, Math.max(s, out.get(c.id) || 0));
+  for (const [id, s] of hits) {
+    const c = D.byId.get(id);
+    if (!c || s < top - .12) continue;
+    if (c.set.jp) { if (!c.set.ww) put(c, s); } else for (const [j, by] of japaneseOf(c)) put(j, s - .05 * by);
+  }
+  return [...out].sort((a, b) => b[1] - a[1]);
+}
+// how well each of these cards' numbers fits the one along the bottom: [[card id, how well]...]
+async function numbersIn(img, at, hits) {
+  const top = hits[0]?.[1] || 0, own = hits.filter(([, s]) => s > top - .12).map(([id]) => D.byId.get(id)).filter(c => c && !c.set.jp);
+  const cards = [...inJapanese(hits).slice(0, 40).map(([id]) => D.byId.get(id)), ...own].filter(c => /^\d+\/\d+$/.test(c.num));
+  if (new Set(cards.map(c => c.num)).size < 2) return [];
+  const foot = cutOut(img, at, [-.03, .86, 1.03, 1.03], 900);
+  return foot ? (await askWorker({foot, nums: cards.map(c => c.num)}, [foot.rgba.buffer])).fits.map((v, i) => [cards[i].id, v]) : [];
+}
+// inJapanese(), with how well the numbers fit over how alike they are
+function byNumber(hits) {
+  const fit = id => CAM.nums.has(id) ? CAM.nums.get(id) : CAM.nums.size ? -4 : 0;
+  return inJapanese(hits).map(([id, s]) => [id, s + .04 * fit(id)]).sort((a, b) => b[1] - a[1]);
+}
+function sawNumbers(got, asked) {
+  if (asked) CAM.nums = new Map();
+  const jp = got.filter(([id]) => D.byId.get(id).set.jp), most = Math.max(...jp.map(([, v]) => v));
+  if (jp.length && jp.length < got.length) {
+    const over = most - Math.max(...got.filter(x => !jp.includes(x)).map(([, v]) => v));
+    CAM.nums.over = CAM.nums.over == null ? over : CAM.nums.over * .65 + over * .35;
+  }
+  for (const [id, v] of jp) { const by = Math.max(-8, v - most), was = CAM.nums.get(id); CAM.nums.set(id, was == null ? by : was * .65 + by * .35); }
+}
+
 /* ---- a graded card's label */
 // It's above the card, so it's mostly outside of lookIn()'s box, and small:
 // it's cut from the picture itself, as sharp as that is. at: the card's
@@ -1509,9 +1601,21 @@ function sawLabel(got, asked, of) {
 // card comes in are all that count. Some are a card of their own (the
 // patterns), some a version of the same one (see FIN).
 const PATTERNS = [[2, /master ball/i], [3, /pok[eé] ball pattern/i], [4, /^(pok[eé]|friend|love|quick|dusk) ball$|^team rocket$/i], [5, /energy symbol/i]];
-const plainOf = c => (c.v && D.bySet[c.set.i].find(x => x.num === c.num && !x.v && plainName(x) === plainName(c))) || c;
+// (a Japanese one's version is in its name)
+const versionOf = c => c.set.jp ? (c.name.match(NOTES_RX) || []).join(" ").replace(/[()[\]]/g, "") : c.v;
+const kinOf = c => D.bySet[c.set.i].filter(x => x.num === c.num && plainName(x) === plainName(c));
+const plainOf = c => c.set.jp ? kinOf(c).find(x => !versionOf(x)) || c : (c.v && D.bySet[c.set.i].find(x => x.num === c.num && !x.v && plainName(x) === plainName(c))) || c;
 function finishesOf(c) {
   c = plainOf(c);
+  if (c.set.jp) {
+    if (c.set.ww || versionOf(c)) return null;
+    const foil = [{n: 0, c, fin: ""}];
+    for (const x of kinOf(c)) {
+      const v = versionOf(x), n = /mirror|reverse/i.test(v) ? 1 : PATTERNS.find(([, rx]) => rx.test(v.replace(/ pattern$/i, "")) || rx.test(v))?.[0];
+      if (n && !foil.some(o => o.n === n)) foil.push({n, c: x, fin: ""});
+    }
+    return foil.length > 1 ? {c, foil, first: null} : null;
+  }
   if (c.v) return null;
   const has = k => c.fin?.some(([f]) => k.includes(f)) && c.fin.find(([f]) => k.includes(f))[0];
   const foil = [{n: 0, c, fin: ""}];
@@ -1695,9 +1799,16 @@ async function startCamera() {
     if (video.videoWidth && !sheetCard && !document.hidden) {
       const top = CAM.fin?.n > 6 && CAM.look % 3 ? null : CAM.top;        // it's slower, so less once it's known
       const box = framed(video), got = await lookIn(video, ...box, asksFor(top)).catch(() => null);
-      let slab;
-      if (here() && got?.at && got.hits[0]?.[1] > .6 && (CAM.look % 2 || !CAM.slab || CAM.slab.n < 6)) slab = await labelIn(video, got.at.map(([u, v]) => [box[0] + u * box[2], box[1] + v * box[3]])).catch(() => undefined);
-      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}, got.signed, slab); }
+      let slab, tongue = null, nums = [];
+      if (here() && got?.at && got.hits[0]?.[1] > .6) {
+        const at = got.at.map(([u, v]) => [box[0] + u * box[2], box[1] + v * box[3]]);
+        if (CAM.look % 2 || !CAM.slab || CAM.slab.n < 6) slab = await labelIn(video, at).catch(() => undefined);
+        // (once that's known it's only looked at now and then: it may be another copy)
+        if (here() && (!(CAM.tongue?.n > 5) || CAM.turn++ % 3 === 0)) tongue = await tongueIn(video, at).catch(() => null);
+        const says = tongue || CAM.tongue?.v;
+        if (here() && says && says[0] < Math.log(.9)) nums = await numbersIn(video, at, got.hits).catch(() => []);
+      }
+      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}, got.signed, slab, tongue, nums); }
     }
     await new Promise(ok => setTimeout(ok, 120));
   }
@@ -1717,8 +1828,10 @@ function whoseDeck(signed, asked) {
     CAM.signed.set(plain, {yellow, n: (was?.n || 0) + 1, border: mix(was?.border, border), by: new Map(by.map(([id, s]) => [id, mix(was?.by.get(id), s)]))});
   }
   let best = null;
-  const not = [];
+  const not = [], top = Math.max(0, ...CAM.score.values());
   for (const [plain, w] of CAM.signed) {
+    // what was read off a card that isn't there any more says nothing of this one
+    if (![plain, ...w.by.keys()].some(id => CAM.score.get(id) > top - .2)) { CAM.signed.delete(plain); continue; }
     if (w.n < (asked ? 1 : 2) || !D.byId.has(plain)) continue;
     // a silver border on a card that's yellow otherwise says it by itself, nearly
     const silver = w.yellow ? Math.min(1, Math.max(0, (.28 - w.border) / .16)) : 0, need = w.yellow ? .36 - .14 * silver : .3;
@@ -1744,16 +1857,16 @@ function signedOnes(who, seen, hidden) {
 // the matches, and what isn't a card doesn't settle on one. In tests with real
 // photos nearly everything over .66 is right. asked: show the best there are
 const SURE = .66, TOLD = 2;
-function sawCards(hits, asked, told = [], finish = null, signed = [], slab) {
+function sawCards(hits, asked, told = [], finish = null, signed = [], slab, tongue = null, nums = []) {
   const now = new Map(hits);
   if (asked) CAM.score.clear();
-  if (asked || !hits.length) { CAM.told.clear(); CAM.finBy.clear(); CAM.signed.clear(); CAM.top = CAM.slab = null; }
+  if (asked || !hits.length) { CAM.tongue = null; CAM.nums = new Map(); CAM.told.clear(); CAM.finBy.clear(); CAM.signed.clear(); CAM.top = CAM.slab = null; }
   // it's been taken away when two looks in a row see something else: the next may
   // be another copy, so its stamp and foil are read again
   const here = hits[0] && D.byId.get(hits[0][0]);
   if (!asked && CAM.view) {
     CAM.away = here && plainName(here) === CAM.view.name ? 0 : CAM.away + 1;
-    if (CAM.away === 2) { CAM.finBy.clear(); CAM.told.clear(); CAM.view.old = 10; if (CAM.condUsed) { setCond("NM"); drawHits(); } }
+    if (CAM.away === 2) { CAM.tongue = null; CAM.nums = new Map(); CAM.finBy.clear(); CAM.told.clear(); CAM.view.old = 10; if (CAM.condUsed) { setCond("NM"); drawHits(); } }
   }
   // which of two that look the same: it takes a few looks that agree, or one that's sure
   for (const [a, b, v, twin] of told) {
@@ -1827,8 +1940,28 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab) {
   // (none at all once its number's been read)
   const read = [...CAM.told.values()].some(([a, b, v, twin]) => twin && Math.abs(v) > TOLD && (v > 0 ? b : a) === best[0]?.[0]);
   if (sure) best = best.filter(([id, v]) => plainName(D.byId.get(id)) === name ? v >= top - .2 : !read && v >= top - .12);
-  steady(!show ? null : {name, sure, gr, more: CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length,
-    fins: new Map(is && is.c.fin ? [[is.c.id, is.fin]] : []), cards: best.map(([id]) => ({id, f: finHere(D.byId.get(id))}))}, asked);
+  sawNumbers(nums, asked);
+  const said = sawTongue(tongue, asked), lang = said?.[0] || "English";
+  if (show && lang === "Japanese") {
+    // the ones with its text, in the order they're likely, and its number over that
+    const all = byNumber([...seen].sort((a, b) => b[1] - a[1]));
+    if (all.length) {
+      // and its foil, if it comes in a pattern too
+      const jp = D.byId.get(all[0][0]), its = sawFinish(jp, finish && plainOf(finish.c) === plainOf(jp) ? finish : null, asked);
+      const is = its?.c ? [its.c.id] : its?.some || [], not = its ? finishesOf(jp).foil.map(o => o.c.id).filter(id => !is.includes(id)) : [];
+      CAM.top = jp;
+      if (is.length) { const s = all[0][1]; all.splice(0, all.length, ...is.map((id, n) => [id, s + .05 - n * .01]), ...all.filter(([id]) => !is.includes(id) && (CAM.all || !not.includes(id)))); }
+      return steady({name, sure, gr, lang, more: CAM.all ? 0 : not.length, fins: new Map(), cards: all.filter(([, s]) => s > all[0][1] - .15).slice(0, 8).map(([id]) => ({id, f: ""}))}, asked);
+    }
+  }
+  // can't tell the language: the English one, with the Japanese one after it, or before
+  // it when it's hardly English
+  const un = !said && CAM.tongue && CAM.tongue.p[0] < .15;
+  const maybe = show && !said && CAM.tongue && (asked || CAM.tongue.n > (un ? 1 : 3)) && CAM.tongue.p[1] > .2
+    ? byNumber([...seen].sort((a, b) => b[1] - a[1])).slice(0, 1).map(([id]) => ({id, f: ""})) : [];
+  steady(!show ? null : {name, sure, gr, lang, more: CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length,
+    fins: new Map(is && is.c.fin ? [[is.c.id, is.fin]] : []), cards: [...(un ? maybe : []), ...best.map(([id]) => ({id, f: finHere(D.byId.get(id))})).filter(b => !un || !maybe.some(m => m.id === b.id)),
+      ...maybe.filter(m => !un && !best.some(([id]) => id === m.id))]}, asked);
 }
 // What's on the page follows the looks, but not every one: when it can't settle
 // on a card they go back and forth, and a card that moves can't be tapped. So
@@ -1884,6 +2017,7 @@ function say(asked) {
   const v = CAM.view, on = !!v && !v.gone;
   $("#frame").classList.toggle("on", on && v.sure);
   $("#foundmsg").textContent = !v ? (asked ? "Couldn't find a card in that one" : "Hold it 10 inches away") : v.gone ? "Last one scanned" : !v.sure ? "Not sure. Best guesses:"
+    : v.lang !== "English" && !D.byId.get(v.cards[0].id).set.jp ? `Looks ${v.lang}. Only the English one's here`
     : (v.cards.length > 1 ? "Looks like one of these" : "Found it") + (v.gr ? v.gr.g ? `: ${gradeName(v.gr)}` : `, graded by ${v.gr.co}` : "");
 }
 // fetch: get what they sell for in the condition picked, then draw them again
@@ -1934,7 +2068,7 @@ async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
   CAM.still = true;
   stopCamera();
   const run = CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
-  let told = [], signed = [], finish = null, most = 0, at = null, slab = null;
+  let told = [], signed = [], finish = null, most = 0, at = null, slab = null, closest = null;
   try {
     camMsg(`<div class="spin"></div><span>Looking…</span>`);
     await scanner();
@@ -1949,14 +2083,25 @@ async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
       const first = got.hits[0]?.[1] > most ? D.byId.get(got.hits[0][0]) : null, ask = asksFor(first);
       if (need || ask) got = await look(ask);
       for (const [id, v] of got.hits) all.set(id, Math.max(v, all.get(id) || 0));
-      if (got.hits[0]?.[1] > most) { most = got.hits[0][1]; told = got.told; signed = got.signed; finish = ask && {c: first, ...got.finish}; at = got.at?.map(([u, v]) => [x0 + ((cv.width - w) / 2 + u * w) / k, y0 + ((cv.height - h) / 2 + v * h) / k]); }      // from where it's seen best
+      if (got.hits[0]?.[1] > most) { closest = look; most = got.hits[0][1]; told = got.told; signed = got.signed; finish = ask && {c: first, ...got.finish}; at = got.at?.map(([u, v]) => [x0 + ((cv.width - w) / 2 + u * w) / k, y0 + ((cv.height - h) / 2 + v * h) / k]); }      // from where it's seen best
       if (!here()) return;
     }
-    if (at && most > .5) slab = await labelIn(full, at).catch(() => null);
+    let tongue = null, nums = [];
+    if (at && most > .5) {
+      slab = await labelIn(full, at).catch(() => null);
+      tongue = await tongueIn(full, at).catch(() => null);
+      if (tongue && tongue[0] < Math.log(.9)) {
+        const its = [...all].sort((a, b) => b[1] - a[1]);
+        nums = await numbersIn(full, at, its).catch(() => []);
+        sawNumbers(nums, true);
+        const c = sawTongue(tongue, true)?.[0] === "Japanese" && D.byId.get(byNumber(its)[0]?.[0]), ask = asksFor(c);
+        if (ask && here()) finish = {c, ...(await closest(ask).catch(() => null))?.finish};
+      }
+    }
     if (!here()) return;
     camMsg(again);
     $("#cammsg").prepend(shown);
-    CAM.again = () => sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true, told, finish, signed, slab);
+    CAM.again = () => sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true, told, finish, signed, slab, tongue, nums);
     CAM.again();
   } catch (e) { if (here()) camMsg(`<span>Couldn't look at that one: ${esc(e.message)}.</span>${again}`); }
 }
@@ -2008,7 +2153,7 @@ function drawSheet(c) {
   const base = c.of >= 0 ? D.cards[c.of] : null;
   const mons = c.dex.map(x => D.mons.get(x)).filter(Boolean);
   const plain = c.name.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, "").replace(/\s+/g, " ").trim();
-  const words = c.x ? `Pokemon ${c.x.l[0]} ${plain} ${String(c.num).split("/")[0].replace(" ", "")} ${/Promos/.test(s.name) ? "promo" : s.name.replace(/^XY.*/, "XY")}` : `${plain} ${String(c.num).split("/")[0]} ${s.name}`;
+  const words = c.x ? `Pokemon ${c.x.l[0]} ${plain} ${String(c.num).split("/")[0].replace(" ", "")} ${/Promos/.test(s.name) ? "promo" : s.name.replace(/^XY.*/, "XY")}` : s.jp ? `Pokemon Japanese ${plain} ${c.num || s.name}` : `${plain} ${String(c.num).split("/")[0]} ${s.name}`;
   const ebay = `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(words)}&LH_Sold=1&LH_Complete=1`;
   sheet.innerHTML = `<header class="bar">
       <button class="icon" id="sx" aria-label="Close">${ICON.prev}</button>
@@ -2026,7 +2171,7 @@ function drawSheet(c) {
         <a class="setl" href="#/set/${esc(s.slug)}">${s.logo ? `<img src="${esc(s.logo)}" alt="">` : ""}<span>${esc(s.name)} · ${esc(day(c.date))}</span></a>
         ${base ? `<div class="note">Reprint of <a href="#/set/${esc(base.set.slug)}?c=${base.id}" style="text-decoration:underline">${esc(base.name)} ${esc(base.num)}</a> from ${esc(base.set.name)}</div>` : ""}
         ${c.ntl ? `<div class="note">Not tournament legal</div>` : ""}
-        ${c.x ? `<div class="note">Only printed in ${esc(new Intl.ListFormat("en").format(c.x.l))}</div>` : s.jp ? `<div class="note">Never printed in English</div>` : ""}
+        ${c.x ? `<div class="note">Only printed in ${esc(new Intl.ListFormat("en").format(c.x.l))}</div>` : s.jp ? `<div class="note">${c.only ? "Japanese. Never printed in English" : "Japanese"}</div>` : ""}
         <div id="price">${priceBox(c)}</div>
         <div id="ownbox">${ownBox(c)}</div>
         <div class="graph" id="cardgraph"></div>
@@ -2075,7 +2220,7 @@ function tcgUrl(c) {
 }
 const sheetKind = c => sheetFin ? FIN[sheetFin][0] : mainPrinting(c, CV.get(c.id)) || (c.fin ? FIN[c.fin[0][0]][0] : null);
 // what's changed by picking another version or condition
-const drawnNote = c => stampOff(c, sheetFin) ? "The picture was of a 1st Edition, so Cardex took the stamp off." : stampOn(c, sheetFin) ? "There's no picture of the stamped one, so Cardex drew the stamp on." : "";
+const drawnNote = c => c.pic ? `There's no picture of this one. This is the ${c.pic.set.jp ? "regular" : "English"} one.` : stampOff(c, sheetFin) ? "The picture was of a 1st Edition, so Cardex took the stamp off." : stampOn(c, sheetFin) ? "There's no picture of the stamped one, so Cardex drew the stamp on." : "";
 function drawPicked(c) {
   $("#stamp").innerHTML = stampOn(c, sheetFin);
   $("#drawn").innerHTML = drawnNote(c);

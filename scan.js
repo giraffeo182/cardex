@@ -631,32 +631,83 @@ function foilOf(rgba, w, h, q) {
   for (let i = 0; i < v.length; i++) v[i] = (v[i] - m) / s;
   let x = {c: 3, w: f.w, h: f.h, v};
   for (const l of f.layers) if (l.relu) x = conv(x, l);
-  const n = x.w * x.h, ends = new Float32Array(2 * x.c);           // each one's average and its most
+  return [...conv({c: 2 * x.c, w: 1, h: 1, v: ends(x)}, f.layers.at(-1)).v];
+}
+// each one's average and its most
+function ends(x) {
+  const n = x.w * x.h, out = new Float32Array(2 * x.c);
   for (let c = 0; c < x.c; c++) {
     let t = 0, top = -1e9;
     for (let i = c * n; i < (c + 1) * n; i++) { t += x.v[i]; if (x.v[i] > top) top = x.v[i]; }
-    ends[c] = t / n; ends[x.c + c] = top;
+    out[c] = t / n; out[x.c + c] = top;
   }
-  return [...conv({c: 2 * x.c, w: 1, h: 1, v: ends}, f.layers.at(-1)).v];
+  return out;
 }
 // what one part of the card shows, by its local contrast. first: over 0, there's
 // a 1st Edition stamp down its left side. ball: over 0, the pattern's Master
 // Balls, under 0 Poke Balls
-function spotOf(f, rgba, w, h, q) {
-  const W = f.w, H = f.h, g = part(rgba, w, h, q, f.box, W, H, true), R = 10, v = new Float32Array(W * H);
+// local contrast only: each spot next to the average of the 21 x 21 around it,
+// edges repeated
+function nearby(g, W, H) {
+  const R = 10, v = new Float32Array(W * H);
+  // (one line of sums that takes the next in and lets the last one go)
   const mean = src => {
-    // the average of the 21 x 21 around each, edges repeated
-    const row = new Float32Array(W * H), out = new Float32Array(W * H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0; for (let d = -R; d <= R; d++) s += src[y * W + Math.min(W - 1, Math.max(0, x + d))]; row[y * W + x] = s; }
-    for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) { let s = 0; for (let d = -R; d <= R; d++) s += row[Math.min(H - 1, Math.max(0, y + d)) * W + x]; out[y * W + x] = s / 441; }
+    const row = new Float32Array(W * H), out = new Float32Array(W * H), sums = new Float64Array(W);
+    for (let y = 0; y < H; y++) {
+      const at = y * W, last = at + W - 1;
+      let t = 0;
+      for (let d = -R; d <= R; d++) t += src[Math.min(last, at + Math.max(0, d))];
+      for (let x = 0; x < W; x++) { row[at + x] = t; t += src[Math.min(last, at + x + R + 1)] - src[at + Math.max(0, x - R)]; }
+    }
+    for (let d = -R; d <= R; d++) { const at = Math.min(H - 1, Math.max(0, d)) * W; for (let x = 0; x < W; x++) sums[x] += row[at + x]; }
+    for (let y = 0; y < H; y++) {
+      const next = Math.min(H - 1, y + R + 1) * W, gone = Math.max(0, y - R) * W;
+      for (let x = 0, at = y * W; x < W; x++) { out[at + x] = sums[x] / 441; sums[x] += row[next + x] - row[gone + x]; }
+    }
     return out;
   };
   const m = mean(g), s = mean(g.map((p, i) => (p - m[i]) ** 2));
-  for (let i = 0; i < v.length; i++) v[i] = (g[i] - m[i]) / (Math.sqrt(s[i]) + 12);
-  let x = {c: 1, w: W, h: H, v};
+  for (let i = 0; i < v.length; i++) v[i] = (g[i] - m[i]) / (Math.sqrt(Math.max(0, s[i])) + 12);
+  return v;
+}
+function spotOf(f, rgba, w, h, q) {
+  let x = {c: 1, w: f.w, h: f.h, v: nearby(part(rgba, w, h, q, f.box, f.w, f.h, true), f.w, f.h)};
   for (const l of f.layers) x = conv(x, l);
   const n = x.w * x.h, sum = c => { let t = 0; for (let i = c * n; i < (c + 1) * n; i++) t += Math.exp(Math.min(60, 2 * x.v[i])); return Math.log(t) / 2; };
   return x.c > 1 ? sum(0) - sum(1) : sum(0);
+}
+
+/* ---- what language it's in, and its number */
+// words.bin (words_train.py in PokeSniper): "tongue" tells the writing apart,
+// [English, Japanese, Korean, Chinese], and "foot" reads the number along the
+// bottom of the card, a letter (or none) for each few pixels across.
+let words = null;
+const logs = v => { const top = Math.max(...v), t = Math.log(v.reduce((a, x) => a + Math.exp(x - top), 0)) + top; return v.map(x => x - t); };
+function tongueOf(rgba, w, h, q) {
+  if (!words) return null;
+  const f = words.tongue;
+  let x = {c: 1, w: f.w, h: f.h, v: nearby(part(rgba, w, h, q, f.box, f.w, f.h, true), f.w, f.h)};
+  for (const l of f.layers.slice(0, -1)) x = conv(x, l);
+  return logs([...conv({c: 2 * x.c, w: 1, h: 1, v: ends(x)}, f.layers.at(-1)).v]);
+}
+// nums: the numbers it could be, as printed -> how likely each is (its log)
+function numberFits(rgba, w, h, q, nums) {
+  if (!words) return nums.map(() => 0);
+  const f = words.foot, last = f.layers.at(-1);
+  let x = {c: 1, w: f.w, h: f.h, v: nearby(part(rgba, w, h, q, f.box, f.w, f.h, true), f.w, f.h)};
+  for (const l of f.layers.slice(0, -1)) x = conv(x, l);
+  // the most each of the last ones sees anywhere up or down
+  const row = new Float32Array(x.c * x.w).fill(-1e9);
+  for (let c = 0; c < x.c; c++) for (let y = 0; y < x.h; y++) for (let i = 0; i < x.w; i++) row[c * x.w + i] = Math.max(row[c * x.w + i], x.v[(c * x.h + y) * x.w + i]);
+  const o = conv({c: x.c, w: x.w, h: 1, v: row}, last), at = Array.from({length: o.w}, (_, i) => logs(Array.from({length: o.c}, (_, c) => o.v[c * o.w + i])));
+  const add = (a, b) => a === -Infinity ? b : b === -Infinity ? a : Math.max(a, b) + Math.log1p(Math.exp(-Math.abs(a - b)));
+  return nums.map(num => {
+    // every way of writing it out over the columns, nothing (0) between letters
+    const say = [0]; for (const k of num) say.push(f.letters.indexOf(k) + 1, 0);
+    let was = say.map((k, i) => i < 2 ? at[0][k] : -Infinity);
+    for (let t = 1; t < at.length; t++) was = say.map((k, i) => at[t][k] + add(add(was[i], i ? was[i - 1] : -Infinity), i > 1 && k && k !== say[i - 2] ? was[i - 2] : -Infinity));
+    return add(was.at(-1), was.at(-2));
+  });
 }
 // what the card look() found last is like, in the sharper picture
 function finish(rgba, w, h, scale, what) {
@@ -734,6 +785,9 @@ if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage
     else if (m.signed) loadSigned(m.signed);
     else if (m.twins) loadTwins(m.twins);
     else if (m.labels) labels = readNets(m.labels);
+    else if (m.reader) words = readNets(m.reader);
+    else if (m.words) postMessage({look: m.look, tongue: tongueOf(m.words.rgba, m.words.w, m.words.h, m.words.q)});
+    else if (m.foot) postMessage({look: m.look, fits: numberFits(m.foot.rgba, m.foot.w, m.foot.h, m.foot.q, m.nums)});
     else if (m.num) postMessage({look: m.look, told: tellTwins(m.num.rgba, m.num.w, m.num.h, m.num.q)});
     else if (m.slab) postMessage({look: m.look, slab: readLabel(m.slab.rgba, m.slab.w, m.slab.h, m.slab.q)});
     else {
@@ -742,4 +796,4 @@ if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage
     }
   } catch (x) { postMessage({look: m.look, error: x.message}); }
 };
-else if (typeof module !== "undefined") module.exports = {loadTwins, askTwins, tellTwins, likeNumber, twins, groups, where: () => at, readLabel, loadLabels: b => { labels = readNets(b); }, loadSigned, whoSigned, tellSigned, yellowness, signed, load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node
+else if (typeof module !== "undefined") module.exports = {tongueOf, numberFits, loadWords: b => { words = readNets(b); }, loadTwins, askTwins, tellTwins, likeNumber, twins, groups, where: () => at, readLabel, loadLabels: b => { labels = readNets(b); }, loadSigned, whoSigned, tellSigned, yellowness, signed, load, look, quads, loadMarks, tell, signs, judge, marks, loadNets, foilOf, spot: (name, ...a) => spotOf(nets[name], ...a)};          // for testing it with Node
