@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.2.0",
+      "date": "2026-12-23",
+      "title": "The camera, redone",
+      "notes": [
+        "Scan now finds the card's edges, so it doesn't have to be straight or fill the frame. Glare, foil, sleeves and a blurry picture matter a lot less too.",
+        "It's zoomed in 2×, so you hold the card about 10 inches away, where a phone can focus. Switch to 1× or 3× at the left.",
+        "The round button takes what's in the frame and gives its best guesses, even when it isn't sure.",
+        "Phone camera opens your phone's own camera, for a card that won't come into focus. Photos picks one you already have.",
+        "On an iPhone the camera stays ready for 10 minutes when you switch tabs or open a card, so it isn't asked for each time. iPhones can still ask once each time you open Cardex."
+      ]
+    },
+    {
       "version": "2.1.0",
       "date": "2026-12-23",
       "title": "Cards only printed in other languages",

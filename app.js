@@ -978,15 +978,16 @@ function ownNote(c) {
 }
 
 /* ================================================================ scan */
-// Point the camera at a card: scan.js compares what's in the frame with every
-// card's picture, a few times a second, all on the phone. The best matches
+// Point the camera at a card: scan.js finds it in the picture and compares it
+// with every card's, a few times a second, all on the phone. The best matches
 // line up below to open or add.
-const CAM = {worker: null, ready: null, stream: null, run: 0, busy: false, look: 0, done: null, score: new Map()};
+const CAM = {worker: null, ready: null, stream: null, video: null, run: 0, look: 0, done: null, score: new Map(), idle: 0, still: false, opening: null};
 function scanner() {
   if (CAM.ready) return CAM.ready;
   return CAM.ready = (async () => {
-    const url = DATA + "scan.bin", cache = await openCache(), rev = D.cards.length, saved = cache && await cache.match(url);
+    const url = DATA + "scan2.bin", cache = await openCache(), rev = D.cards.length, saved = cache && await cache.match(url);
     let buf = null;
+    cache?.delete(DATA + "scan.bin").catch(() => {});       // the one before 2.2
     // 4 MB, so it's only fetched again when there are new cards
     if (saved && store.get("scanCards", 0) === rev) buf = await saved.arrayBuffer();
     else try {
@@ -996,38 +997,125 @@ function scanner() {
       await cache?.put(url, new Response(buf.slice(0))).then(() => store.set("scanCards", rev)).catch(() => {});
     } catch (e) { if (!saved) throw e; buf = await saved.arrayBuffer(); }
     CAM.worker = new Worker("scan.js");
-    CAM.worker.onmessage = e => { CAM.done?.(e.data); };
+    CAM.worker.onmessage = e => { if (!e.data.look || e.data.look === CAM.look) CAM.done?.(e.data); };   // not an answer about an earlier picture
     CAM.worker.onerror = () => CAM.done?.({error: "the scanner stopped"});
     const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({load: buf}, [buf]); });
     if (got.error) throw new Error(got.error);
   })().catch(e => { CAM.ready = null; CAM.worker?.terminate(); CAM.worker = null; throw e; });
 }
-function lookAt(ctx, w, h, boxes) {
-  const {data} = ctx.getImageData(0, 0, w, h);
-  return new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, rgba: data, w, h, boxes}, [data.buffer]); });
+// what scan.js makes of a picture (or a video) inside a box: [[card id, how alike]...]
+const LOOK = [192, 269];
+const lookCanvas = document.createElement("canvas");
+async function lookIn(img, x, y, w, h) {
+  const [W, H] = LOOK, cv = lookCanvas;
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d", {willReadFrequently: true});
+  ctx.imageSmoothingQuality = "high";
+  // only the part that's there: Safari draws nothing for a box that's partly outside
+  const iw = img.videoWidth || img.width, ih = img.videoHeight || img.height;
+  const l = Math.max(0, x), t = Math.max(0, y), r = Math.min(iw, x + w), b = Math.min(ih, y + h);
+  if (r <= l || b <= t) return [];
+  ctx.drawImage(img, l, t, r - l, b - t, (l - x) / w * W, (t - y) / h * H, (r - l) / w * W, (b - t) / h * H);
+  const {data} = ctx.getImageData(0, 0, W, H);
+  // where the card should be, in case its edges can't be made out
+  const boxes = [.8, .9, 1].map(s => { const bw = W / 1.5 * s, bh = H / 1.5 * s; return [(W - bw) / 2, (H - bh) / 2, bw, bh]; });
+  const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, rgba: data, w: W, h: H, boxes}, [data.buffer]); });
+  if (got.error) throw new Error(got.error);
+  return got.hits;
 }
-// where the card might be, given where it should be: a bit off, nearer, farther
-function near(x, y, w, h, scales, shifts) {
-  const out = [];
-  for (const s of scales) for (const a of shifts) for (const b of shifts) out.push([x + w / 2 + a * w - w * s / 2, y + h / 2 + b * h - h * s / 2, w * s, h * s]);
-  return out;
+
+/* ---- the camera */
+// An iPhone asks for the camera again each time it's started, and forgets the
+// OK whenever the address changes (WebKit bug 215884). So there it's started
+// once and only paused between scans; it's let go after a while unused.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const CAM_IDLE = 10 * 60e3;
+const live = () => CAM.stream?.getVideoTracks()[0]?.readyState === "live";
+function endCamera() {
+  clearTimeout(CAM.idle);
+  for (const t of CAM.stream?.getTracks() || []) t.stop();
+  CAM.stream = null;
+  if (CAM.video) CAM.video.srcObject = null;
 }
 function stopCamera() {
   CAM.run++;
-  for (const t of CAM.stream?.getTracks() || []) t.stop();
-  CAM.stream = null;
+  if (!CAM.stream) return;
+  if (!IOS) return endCamera();
+  CAM.video.pause();
+  for (const t of CAM.stream.getTracks()) t.enabled = false;
+  clearTimeout(CAM.idle);
+  CAM.idle = setTimeout(endCamera, CAM_IDLE);
 }
-const EDGE = .12;                            // how much around the frame is looked at too
+// is the video moving? (one that was paused or in the background may not be)
+async function moving(video, ms) {
+  const from = video.currentTime, end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (video.videoWidth && video.currentTime !== from) return true;
+    await new Promise(ok => setTimeout(ok, 60));
+  }
+  return false;
+}
+// one start at a time, so there's never more than one question
+const openCamera = () => CAM.opening ||= openingCamera().finally(() => { CAM.opening = null; if (CUR.kind !== "scan" || CAM.still || document.hidden) stopCamera(); });
+async function openingCamera() {
+  clearTimeout(CAM.idle);
+  const video = CAM.video ||= Object.assign(document.createElement("video"), {id: "video", muted: true, autoplay: true, playsInline: true});
+  video.setAttribute("playsinline", "");
+  if (!video.isConnected) $("#cam").prepend(video);
+  if (live()) {
+    for (const t of CAM.stream.getTracks()) t.enabled = true;
+    video.play().catch(() => {});
+    if (await moving(video, 2500)) return video;
+  }
+  endCamera();
+  CAM.stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: "environment", width: {ideal: 1920}, height: {ideal: 1080}}});
+  const track = CAM.stream.getVideoTracks()[0];
+  if (track.getCapabilities?.().focusMode?.includes("continuous")) track.applyConstraints({advanced: [{focusMode: "continuous"}]}).catch(() => {});
+  video.srcObject = CAM.stream;
+  video.play().catch(() => {});
+  await moving(video, 4000);
+  return video;
+}
+// Zoomed in, the card fills the frame from farther away. Phones can't focus on
+// one that's nearer than 15 to 25 cm, which is where 1x would have you hold it
+const ZOOMS = [1, 2, 3];
+let camZoom = ZOOMS.includes(store.get("camZoom", 2)) ? store.get("camZoom", 2) : 2;
+function setZoom(z) {
+  camZoom = z;
+  store.set("camZoom", z);
+  $("#cam").style.setProperty("--zoom", z);
+  for (const b of document.querySelectorAll("[data-zoom]")) b.classList.toggle("on", +b.dataset.zoom === z);
+}
+// the box around the frame, half as big again, in the video's own pixels (the
+// video's cropped to fill its place, and zoomed)
+function framed(video, grow = 1.5) {
+  const v = video.getBoundingClientRect(), f = $("#frame").getBoundingClientRect(), k = Math.max(v.width / video.videoWidth, v.height / video.videoHeight);
+  const x = (f.left + f.width / 2 - v.left - v.width / 2) / k + video.videoWidth / 2, y = (f.top + f.height / 2 - v.top - v.height / 2) / k + video.videoHeight / 2;
+  const w = f.width / k * grow, h = f.height / k * grow;
+  return [x - w / 2, y - h / 2, w, h];
+}
+
+/* ---- the page */
 function viewScan() {
   setTitle("Scan a card", "");
-  main.innerHTML = `<div class="scan"><div class="cam" id="cam"><video id="video" playsinline muted autoplay></video><div class="frame" id="frame"><i></i></div>
+  main.innerHTML = `<div class="scan"><div class="cam" id="cam"><div class="frame" id="frame"></div>
+      <div class="camtools" id="camtools"><div class="zooms">${ZOOMS.map(z => `<button data-zoom="${z}">${z}×</button>`).join("")}</div>
+        <button class="shutter" id="shutter" aria-label="Scan what's in the frame"></button></div>
       <div class="cammsg" id="cammsg"><div class="spin"></div><span>Getting the scanner ready…</span></div></div>
-    <div class="found"><div class="hline"><b id="foundmsg">Fit the card in the frame</b><button class="btn" id="usephoto">Use a photo</button></div>
+    <div class="found"><div class="hline"><b id="foundmsg">Hold it 10 inches away</b><div class="photobtns"><button class="btn" id="takephoto">Phone camera</button><button class="btn" id="usephoto">Photos</button></div></div>
       <div class="hits" id="hits"></div></div>
-    <input type="file" id="photo" accept="image/*" class="hidden"></div>`;
+    <input type="file" id="take" accept="image/*" capture="environment" class="hidden"><input type="file" id="photo" accept="image/*" class="hidden"></div>`;
+  setZoom(camZoom);
   CAM.score.clear();
+  CAM.still = false;
+  $("#takephoto").onclick = () => $("#take").click();
   $("#usephoto").onclick = () => $("#photo").click();
-  $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
+  $("#take").onchange = $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
+  $("#camtools").onclick = e => {
+    const z = e.target.closest("[data-zoom]");
+    if (z) setZoom(+z.dataset.zoom);
+    else if (e.target.closest("#shutter")) snap();
+  };
   $("#hits").onclick = e => {
     const b = e.target.closest("[data-hit]");
     if (!b) return;
@@ -1039,80 +1127,97 @@ function viewScan() {
 }
 function camMsg(html) { const m = $("#cammsg"); if (m) { m.innerHTML = html; m.classList.toggle("hidden", !html); } }
 async function startCamera() {
-  stopCamera();
-  const run = CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
+  const run = ++CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
   camMsg(`<div class="spin"></div><span>Getting the scanner ready…</span>`);
-  try { await scanner(); }
-  catch (e) { return here() && camMsg(`<span>Couldn't load the scanner: ${esc(e.message)}. Check your connection.</span><button class="btn" data-cam>Try again</button>`); }
-  if (!here()) return;
-  if (!navigator.mediaDevices?.getUserMedia) return camMsg(`<span>This browser won't share its camera here. Use a photo instead.</span>`);
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: "environment", width: {ideal: 1280}, height: {ideal: 720}}}); }
+  if (!navigator.mediaDevices?.getUserMedia) return camMsg(`<span>This browser won't share its camera here. Use Phone camera below instead.</span>`);
+  let video;
+  try { [, video] = await Promise.all([scanner(), openCamera()]); }
   catch (e) {
-    return here() && camMsg(`<span>${e.name === "NotAllowedError" ? "Cardex needs your OK to use the camera. If you said no before, allow it in your phone's settings for this site." : "Couldn't start the camera."} You can use a photo instead.</span><button class="btn" data-cam>Try again</button>`);
+    if (!here()) return;
+    const cam = e instanceof DOMException && !CAM.stream;
+    return camMsg(`<span>${!cam ? `Couldn't load the scanner: ${esc(e.message)}. Check your connection.` : e.name === "NotAllowedError" ? "Cardex needs your OK to use the camera. If you said no before, allow it in your phone's settings, or use Phone camera below." : "Couldn't start the camera. Use Phone camera below instead."}</span><button class="btn" data-cam>Try again</button>`);
   }
-  if (!here()) return stream.getTracks().forEach(t => t.stop());
-  CAM.stream = stream;
-  const video = $("#video"), cv = document.createElement("canvas"), ctx = cv.getContext("2d", {willReadFrequently: true});
-  video.srcObject = stream;
-  await video.play().catch(() => {});
+  if (!here()) return CUR.kind === "scan" || stopCamera();
   camMsg("");
-  const W = 126, H = 176, mx = Math.round(W * EDGE), my = Math.round(H * EDGE);
-  cv.width = W + 2 * mx; cv.height = H + 2 * my;
   while (here()) {
     if (video.videoWidth && !sheetCard && !document.hidden) {
-      // the frame's place in the video, which is cropped to fill the box
-      const v = video.getBoundingClientRect(), f = $("#frame").getBoundingClientRect();
-      const k = Math.max(v.width / video.videoWidth, v.height / video.videoHeight);
-      const fx = (f.left - v.left - (v.width - video.videoWidth * k) / 2) / k, fy = (f.top - v.top - (v.height - video.videoHeight * k) / 2) / k, fw = f.width / k, fh = f.height / k;
-      ctx.drawImage(video, fx - fw * EDGE, fy - fh * EDGE, fw * (1 + 2 * EDGE), fh * (1 + 2 * EDGE), 0, 0, cv.width, cv.height);
-      const r = await lookAt(ctx, cv.width, cv.height, near(mx, my, W, H, [.94, 1, 1.06], [-.04, 0, .04]));
-      if (here() && r.hits) sawCards(r.hits);
+      const hits = await lookIn(video, ...framed(video)).catch(() => null);
+      if (here() && hits) sawCards(hits);
     }
-    await new Promise(ok => setTimeout(ok, 180));
+    await new Promise(ok => setTimeout(ok, 120));
   }
 }
-// each look moves the scores part of the way, so one blurry frame doesn't
-// shuffle the matches
-function sawCards(hits, once) {
+// each look moves the scores part of the way, so one bad one doesn't shuffle
+// the matches, and what isn't a card doesn't settle on one. In tests with real
+// photos nearly everything over .66 is right. asked: show the best there are
+const SURE = .66;
+function sawCards(hits, asked) {
   const now = new Map(hits);
-  if (once) CAM.score.clear();
-  for (const [id, s] of CAM.score) { const v = s * .6 + (now.get(id) || .45) * .4; if (v < .6) CAM.score.delete(id); else CAM.score.set(id, v); }
-  for (const [id, s] of now) if (!CAM.score.has(id)) CAM.score.set(id, once ? s : s * .85);
+  if (asked) CAM.score.clear();
+  for (const [id, s] of CAM.score) { const v = s * .6 + (now.get(id) || .4) * .4; if (v < .5) CAM.score.delete(id); else CAM.score.set(id, v); }
+  for (const [id, s] of now) if (!CAM.score.has(id)) CAM.score.set(id, asked ? s : s * .85);
   // of cards that look the same, the plain one before its variants and reprints
   const order = ([id, s]) => { const c = D.byId.get(id); return s - (c.v ? .006 : 0) - (c.of >= 0 ? .006 : 0) - (c.ntl ? .01 : 0); };
   const best = [...CAM.score].filter(([id]) => D.byId.has(id)).sort((a, b) => order(b) - order(a)).slice(0, 8);
-  const sure = best.length && best[0][1] > (once ? .78 : .8);
-  $("#foundmsg").textContent = sure ? (best[0][1] > .9 ? "Found it" : "Looks like one of these") : once ? "Couldn't find that one. Try a straight-on photo of just the card" : "Fit the card in the frame";
-  $("#frame").classList.toggle("on", !!sure);
-  const ids = sure ? best.map(([id]) => id).join() : "", box = $("#hits");
+  const top = best[0]?.[1] || 0, sure = top > SURE, show = sure || (asked && top > .4);
+  $("#foundmsg").textContent = sure ? (top > .8 ? "Found it" : "Looks like one of these") : !asked ? "Hold it 10 inches away" : show ? "Not sure. Best guesses:" : "Couldn't find a card in that one";
+  $("#frame").classList.toggle("on", sure);
+  if (sure) while (best.at(-1)[1] < top - .2) best.pop();   // nothing that's clearly not it
+  const ids = show ? best.map(([id]) => id).join() : "", box = $("#hits");
   if (box.dataset.ids === ids) return;
   box.dataset.ids = ids;
-  box.innerHTML = sure ? best.map(([id]) => { const c = D.byId.get(id); return tile(c, c.set.name).replace("data-i=", "data-hit="); }).join("") : "";
+  box.scrollLeft = 0;
+  box.innerHTML = show ? best.map(([id]) => { const c = D.byId.get(id); return tile(c, c.set.name).replace("data-i=", "data-hit="); }).join("") : "";
 }
-// a photo, where the card could be anywhere near the middle, and any size
+const again = `<button class="btn" data-cam>Scan another</button>`;
+// the shutter: keep what's in the frame now and give the best guesses for it
+async function snap() {
+  const video = CAM.video;
+  if (!video?.videoWidth || !$("#cammsg").classList.contains("hidden")) return;
+  const [x, y, w, h] = framed(video), cv = document.createElement("canvas"), k = Math.min(1, 900 / h);
+  cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+  const l = Math.max(0, x), t = Math.max(0, y), r = Math.min(video.videoWidth, x + w), b = Math.min(video.videoHeight, y + h);
+  cv.getContext("2d").drawImage(video, l, t, r - l, b - t, (l - x) * k, (t - y) * k, (r - l) * k, (b - t) * k);
+  await scanPicture(cv, cv, [1, .8, 1.25]);
+}
 async function scanPhoto(file) {
-  stopCamera();
+  CAM.still = true;
   camMsg(`<div class="spin"></div><span>Looking…</span>`);
-  try {
-    await scanner();
-    const img = await createImageBitmap(file, {imageOrientation: "from-image"});
-    const k = 320 / Math.max(img.width, img.height), cv = document.createElement("canvas");
-    cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
-    const ctx = cv.getContext("2d", {willReadFrequently: true});
-    ctx.drawImage(img, 0, 0, cv.width, cv.height);
-    const h = Math.min(cv.height, cv.width * 88 / 63), w = h * 63 / 88, x = (cv.width - w) / 2, y = (cv.height - h) / 2;
-    const r = await lookAt(ctx, cv.width, cv.height, near(x, y, w, h, [1, .94, .88, .82, .76, .7, .64], [-.06, -.03, 0, .03, .06]));
-    if (CUR.kind !== "scan") return;
-    camMsg(`<img src="${URL.createObjectURL(file)}" alt="Your photo"><button class="btn" data-cam>Back to the camera</button>`);
-    if (r.error) throw new Error(r.error);
-    sawCards(r.hits, true);
-  } catch (e) { if (CUR.kind === "scan") camMsg(`<span>Couldn't look at that photo: ${esc(e.message || "it wouldn't open")}.</span><button class="btn" data-cam>Back to the camera</button>`); }
+  CAM.run++;
+  const url = URL.createObjectURL(file), img = new Image();
+  img.src = url;
+  try { await img.decode(); }
+  catch { return camMsg(`<span>That photo wouldn't open.</span>${again}`); }
+  const cv = document.createElement("canvas"), k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+  cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+  await scanPicture(cv, img, [1.5, 1.2, 1, .8, .62]);
+  URL.revokeObjectURL(url);
 }
-document.addEventListener("click", e => { if (e.target.closest("[data-cam]")) { CAM.score.clear(); sawCards([]); startCamera(); } });
+// a still picture: the card's somewhere near the middle, any size, so it's
+// looked at from closer and farther
+async function scanPicture(cv, shown, sizes) {
+  CAM.still = true;
+  stopCamera();
+  const run = CAM.run, here = () => run === CAM.run && CUR.kind === "scan";
+  try {
+    camMsg(`<div class="spin"></div><span>Looking…</span>`);
+    await scanner();
+    const all = new Map(), side = Math.min(cv.width, cv.height * LOOK[0] / LOOK[1]);
+    for (const s of sizes) {
+      const w = side * s, h = w * LOOK[1] / LOOK[0];
+      for (const [id, v] of await lookIn(cv, (cv.width - w) / 2, (cv.height - h) / 2, w, h)) all.set(id, Math.max(v, all.get(id) || 0));
+      if (!here()) return;
+    }
+    camMsg(again);
+    $("#cammsg").prepend(shown);
+    sawCards([...all].sort((a, b) => b[1] - a[1]).slice(0, 40), true);
+  } catch (e) { if (here()) camMsg(`<span>Couldn't look at that one: ${esc(e.message)}.</span>${again}`); }
+}
+document.addEventListener("click", e => { if (e.target.closest("[data-cam]")) { CAM.still = false; CAM.score.clear(); sawCards([]); startCamera(); } });
 document.addEventListener("visibilitychange", () => {
-  if (CUR.kind !== "scan") return;
-  if (document.hidden) stopCamera(); else if (!CAM.stream && !$("#cammsg img")) startCamera();
+  if (CUR.kind !== "scan" || CAM.still) return;         // a picture's being looked at: the camera waits
+  if (document.hidden) stopCamera(); else startCamera();
 });
 
 /* ================================================================ close-up */
