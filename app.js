@@ -2637,6 +2637,9 @@ function syncSheet(id) {
   drawSheet(c);
   sheet.scrollTop = 0;
 }
+// what it's called on eBay, with the version picked: (a,b) there is either one
+let sheetWords = "";
+const ebayUrl = c => `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent([sheetWords, sheetFin === "R" ? stampOn(c, "R") ? "(reverse,stamped)" : "reverse" : /[1F]/.test(sheetFin) ? "1st edition" : ""].filter(Boolean).join(" "))}&LH_Sold=1&LH_Complete=1`;
 const artistOf = c => D.raw.more?.a[(D.raw.more.ac[c.i] || 0) - 1] || "";
 function drawSheet(c) {
   const i = CUR.shown.indexOf(c), n = CUR.shown.length;
@@ -2644,8 +2647,7 @@ function drawSheet(c) {
   const base = c.of >= 0 ? D.cards[c.of] : null;
   const mons = c.dex.map(x => D.mons.get(x)).filter(Boolean);
   const plain = c.name.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, "").replace(/\s+/g, " ").trim();
-  const words = c.x ? `Pokemon ${c.x.l[0]} ${plain} ${String(c.num).split("/")[0].replace(" ", "")} ${/Promos/.test(s.name) ? "promo" : s.name.replace(/^XY.*/, "XY")}` : s.jp ? `Pokemon Japanese ${plain} ${c.num || s.name}` : `${plain} ${String(c.num).split("/")[0]} ${s.name}`;
-  const ebay = `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(words)}&LH_Sold=1&LH_Complete=1`;
+  sheetWords = c.x ? `Pokemon ${c.x.l[0]} ${plain} ${String(c.num).split("/")[0].replace(" ", "")} ${/Promos/.test(s.name) ? "promo" : s.name.replace(/^XY.*/, "XY")}` : s.jp ? `Pokemon Japanese ${plain} ${c.num || s.name}` : `${plain} ${String(c.num).split("/")[0]} ${s.name}`;
   sheet.innerHTML = `<header class="bar">
       <button class="icon" id="sx" aria-label="Close">${ICON.prev}</button>
       <div class="ttl"><b>${esc(c.name)}</b><span>${esc(s.name)}</span></div>
@@ -2675,7 +2677,7 @@ function drawSheet(c) {
         <div class="links">
           ${!c.x ? `<a class="btn" id="tcg" href="${esc(tcgUrl(c))}" target="_blank" rel="noopener">TCGplayer ↗</a>`
             : c.x.shop === "Cardmarket" && c.x.url ? `<a class="btn" href="${esc(c.x.url)}" target="_blank" rel="noopener">Cardmarket ↗</a>` : ""}
-          <a class="btn" href="${esc(ebay)}" target="_blank" rel="noopener">eBay sold ↗</a>
+          <a class="btn" id="ebay" href="${esc(ebayUrl(c))}" target="_blank" rel="noopener">eBay sold ↗</a>
         </div>
       </div>
     </div>`;
@@ -2687,10 +2689,10 @@ function drawSheet(c) {
 function priceBox(c) {
   const {p, est} = condPrice(c, sheetCond, undefined, sheetFin), name = CONDS.find(([k]) => k === sheetCond)[1];
   const picks = c.fin ? `<div class="condpick finpick" role="group" aria-label="Version">${c.fin.map(([k], i) => `<button class="${(sheetFin || c.fin[0][0]) === k ? "on" : ""}" data-fin="${i ? k : ""}">${FIN[k][1]}</button>`).join("")}</div>` : "";
-  if (p == null && sheetFin) return `<div class="price"><b>—</b><span class="muted">no sales of the ${FIN[sheetFin][1]} yet</span></div>${askLine(c)}${picks}`;
+  if (p == null && sheetFin) return `<div class="price"><b>—</b><span class="muted">no sales of the ${FIN[sheetFin][1]} yet</span></div>${askLine(c)}${lastLine(c)}${picks}`;
   if (p == null) return `<div class="price"><b>—</b><span class="muted">${c.x ? "no price found for it yet" : "no sales or listings on TCGplayer"}</span></div>${askLine(c)}${myPriceBox(c)}`;
   const why = sheetFin ? (est ? "estimated" : "") : c.k === 4 && sheetCond === "NM" ? `${c.x.shop}, ${day(c.x.at)}` : sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
-  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market price"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>${askLine(c, p)}${picks}
+  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market price"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>${askLine(c, p)}${lastLine(c)}${picks}
     ${condPicks("data-cond", sheetCond)}
     ${c.k === 5 ? myPriceBox(c) : ""}`;
 }
@@ -2737,6 +2739,7 @@ function drawPicked(c) {
   $("#sales").innerHTML = salesBox(c, COND.of.get(c.id));
   drawCardGraph(c);
   if ($("#tcg")) $("#tcg").href = tcgUrl(c);
+  $("#ebay").href = ebayUrl(c);
 }
 async function drawCardGraph(c) {
   const el = $("#cardgraph"), fin = sheetFin, past = await pastValue([{c, fin}]);
@@ -2752,10 +2755,10 @@ function salesBox(c, p) {
   if (!p?.s) return "";                      // not looked up yet
   const kind = sheetKind(c), name = CONDS.find(([k]) => k === sheetCond)[1], r = p.v?.[kind]?.[sheetCond];
   // (the latest sales can be a day or two ahead of the year's figures)
-  const mine = p.s.filter(x => x[1] === kind && x[2] === sheetCond), month = new Date(Date.parse(p.at) - 30 * 864e5).toISOString().slice(0, 10);
+  const mine = exactly(p, kind).filter(x => x[2] === sheetCond), month = new Date(Date.parse(p.at) - 30 * 864e5).toISOString().slice(0, 10);
   const many = l => l.reduce((t, x) => t + x[5], 0), sold30 = Math.max(r?.[1] || 0, many(mine.filter(x => x[0] >= month)));
   const stat = (k, v, s) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
-  const out = [], exact = mine[0];
+  const out = [], exact = mine.find(x => !p.ph?.some(y => y[6] === x[6] && slabIn(y)));
   const year = Math.max(r?.[2] || 0, sold30);
   if (exact) out.push(stat("Last sold", money(exact[3]), `${esc(day(exact[0]))}${exact[4] ? ` + ${money(exact[4])} shipping` : ""}`));
   else if (r?.length > 3) out.push(stat("Last sold", span(r[4], r[5]), `Week of ${esc(day(weekOf(p, r[3])))}`));
@@ -2771,7 +2774,7 @@ function salesBox(c, p) {
   const made = madeBox(p, kind, name, shown);
   if (price != null && year < 6 && !made) notes.push(year ? `Only ${year} ${name} ${year === 1 ? "copy" : "copies"} sold in the past year, so the market price is a rough guess.`
     : `No ${name} copies sold in the past year, so the market price is from older sales.`);
-  return `<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${made}${asksBox(p, kind, name)}${latest(c, p)}`;
+  return `${soldBox(c, p, kind)}${photosBox(c, p, kind)}<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${made}${asksBox(p, kind, name)}`;
 }
 // where the market price comes from: the sales it's the average of (catalog.py's
 // CONDITION PRICES, "m"). Nothing for a card looked up before those were kept
@@ -2804,12 +2807,79 @@ function asksBox(p, kind, name) {
     <table class="conds"><thead><tr><th>Condition</th><th>${CONDS.some(([k]) => at[k]?.[2]) ? "For sale" : ""}</th><th>Cheapest</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="note">On TCGplayer as of ${esc(day(p.at))}.</div>`;
 }
-function latest(c, p) {
-  if (!p.s.length) return "";
-  const more = new Set([...Object.keys(p.v || {}), ...p.s.map(x => x[1])]).size > 1;
-  return `<table class="conds sold"><thead><tr><th>Latest sales</th><th>${more ? "Version" : ""}</th><th>Sold for</th></tr></thead><tbody>${p.s.map(([d, k, code, price, ship, n]) =>
-    `<tr><td>${esc(day(d))}</td><td>${more ? esc(kindName(k)) + " · " : ""}${code}${n > 1 ? ` × ${n}` : ""}</td><td><b>${money(price)}</b>${ship ? `<span class="s">+ ${money(ship)} shipping</span>` : ""}</td></tr>`).join("")}</tbody></table>
-    <div class="note">The last ${p.s.length > 1 ? p.s.length + " copies" : "copy"} sold on TCGplayer, any ${more ? "version and " : ""}condition.</div>`;
+/* ---- the sales of one version, and photos of them */
+// the last few of them that TCGplayer gives the day of, and any sold with photos
+function exactly(p, kind) {
+  const last = p.x?.[kind] || p.s.filter(x => x[1] === kind), ids = new Set(last.map(x => x[6]).filter(Boolean));
+  return [...last, ...(p.ph || []).filter(x => x[1] === kind && !ids.has(x[6]))].sort((a, b) => b[0].localeCompare(a[0]));
+}
+// and the ones from before that, which it only gives the week of. Newest first:
+// {d: day, or the week's first, week, code, a, b: least and most, ship, n, ph, slab}
+function soldOf(p, kind) {
+  const exact = exactly(p, kind), out = exact.map(([d, , code, a, ship, n, id]) => {
+    const ph = id && p.ph?.find(x => x[6] === id);
+    return {d, code, a, b: a, ship, n, ph: ph?.[9].length ? ph : null, slab: ph ? slabIn(ph) : ""};
+  });
+  for (const [code, r] of Object.entries(p.v?.[kind] || {})) {
+    const weeks = p.m?.[kind]?.[code]?.[2] || (r.length > 3 ? [[r[3], 0, r[4], r[5]]] : []), starts = weeks.map(w => weekOf(p, w[0]));
+    const days = new Map(starts.map(d => [d, 0]));
+    // which of those weeks the exact ones are in (a day off, by the clock there)
+    for (const x of exact) if (x[2] === code) {
+      const inside = (d, by) => { const n = (Date.parse(x[0]) - Date.parse(d)) / 864e5; return n >= -by && n <= 6 + by; };
+      const d = starts.find(s => inside(s, 0)) || starts.find(s => inside(s, 1));
+      if (d) days.set(d, days.get(d) + x[5]);
+    }
+    weeks.forEach(([, n, a, b = a], i) => { const left = n ? n - days.get(starts[i]) : days.get(starts[i]) ? 0 : 1; if (left > 0) out.push({d: starts[i], week: true, code, a, b, n: left}); });
+  }
+  return out.sort((x, y) => y.d.localeCompare(x.d));
+}
+function ago(d) {
+  const n = Math.max(0, Math.round((new Date().setHours(12, 0, 0, 0) - new Date(d + "T12:00:00")) / 864e5));
+  return n < 1 ? "today" : n < 2 ? "yesterday" : n < 60 ? `${n} days ago` : `${Math.round(n / 30.4)} months ago`;
+}
+// right under the price: when one last sold, and when one like the one picked did
+function lastLine(c) {
+  const p = COND.of.get(c.id), kind = sheetKind(c);
+  if (!p?.s || !kind) return "";
+  const all = soldOf(p, kind).filter(x => !x.slab), it = all.find(x => x.code === sheetCond), any = all[0];
+  const say = (what, x) => `<div>${what} <b>${x.week ? "the week of " : ""}${esc(day(x.d))}</b>, ${ago(x.d)}: <b>${span(x.a, x.b)}</b>${what === "Last sold" ? `, ${x.code}` : ""}</div>`;
+  if (!any) return `<div class="lastsold">None sold on TCGplayer in the past year</div>`;
+  const name = CONDS.find(([k]) => k === sheetCond)[1];
+  return `<div class="lastsold">${say("Last sold", any)}${it === any ? "" : it ? say(`Last ${name}`, it) : `<div>No ${name} sales in the past year</div>`}</div>`;
+}
+function soldBox(c, p, kind) {
+  const all = soldOf(p, kind), many = c.fin?.length > 1, SHOWN = 6;
+  if (!all.length) return "";
+  const row = x => `<tr class="${x.code === sheetCond ? "on" : ""}"><td>${x.week ? "Week of " : ""}${esc(day(x.d))}<span class="s">${ago(x.d)}</span></td><td>${x.code}${x.n > 1 ? ` × ${x.n}` : ""}${x.slab ? `<span class="s">${esc(x.slab)}</span>` : ""}</td><td><b>${span(x.a, x.b)}</b>${x.ship ? `<span class="s">+ ${money(x.ship)} shipping</span>` : ""}</td>
+    <td>${x.ph ? `<button class="shot" data-shots="${esc(x.ph[6])}" aria-label="Photos of this one"><img src="${shot(x.ph[9][0], 120)}" alt="" loading="lazy"></button>` : ""}</td></tr>`;
+  const head = `<thead><tr><th>Sold</th><th>Condition</th><th>Price</th><th></th></tr></thead>`;
+  return `<h3 class="sech">Recent sales${many ? `, ${esc(kindName(kind))}` : ""}</h3>
+    <table class="conds sold">${head}<tbody>${all.slice(0, SHOWN).map(row).join("")}</tbody></table>
+    ${all.length > SHOWN ? `<details class="older"><summary>${all.length - SHOWN} older</summary><table class="conds sold"><tbody>${all.slice(SHOWN).map(row).join("")}</tbody></table></details>` : ""}
+    <div class="note">On TCGplayer as of ${esc(day(p.at))}, every condition.${all.some(x => x.week) ? " It only gives the week for older ones." : ""}</div>`;
+}
+// TCGplayer's sellers' photos, this many dots high
+const shot = (id, height) => `https://static.tcgplayer.com/${btoa(JSON.stringify({key: `${id}.jpg`, edits: {resize: {height}}}))}`;
+// the grade, when the seller says it's a slab: those are sold as Near Mint too
+const slabIn = x => /\b(PSA|CGC|BGS|SGC|TAG|ACE)\s*(?:grade\s*)?(10|[1-9](?:\.5)?)\b/i.exec(`${x[7]} ${x[8]}`)?.slice(1).join(" ").toUpperCase() || (/\bgraded?\s*(10|[1-9](?:\.5)?)\b/i.exec(`${x[7]} ${x[8]}`) ? "Graded" : "");
+function photosBox(c, p, kind) {
+  if (!p.ph) return "";                      // not looked up yet
+  const all = p.ph.filter(x => x[1] === kind && x[9].length);
+  if (!all.length) return `<div class="note">None of these sold with photos on TCGplayer lately. <a href="${esc(ebayUrl(c))}" target="_blank" rel="noopener">eBay's sold page ↗</a> has photos of each, once you're signed in there.</div>`;
+  return `<h3 class="sech">Sold with photos</h3><div class="note why">The condition is what the seller called it.</div>
+    <div class="shots">${all.map(x => `<button data-shots="${esc(x[6])}"><img src="${shot(x[9][0], 300)}" alt="" loading="lazy">${x[9].length > 1 ? `<i>${x[9].length}</i>` : ""}<b>${money(x[3])}</b><span>${x[2]}${slabIn(x) ? ` · ${esc(slabIn(x))}` : ""}</span><span>${esc(day(x[0]))}</span><em>${esc(x[7])}</em></button>`).join("")}</div>`;
+}
+function openShots(id) {
+  const x = COND.of.get(sheetCard.id)?.ph?.find(x => x[6] === id);
+  if (!x) return;
+  $("#viewer")?.remove();
+  const slab = slabIn(x), el = document.createElement("div");
+  el.className = "viewer"; el.id = "viewer"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Photos of a sold one");
+  el.innerHTML = `<button class="icon" id="vx" aria-label="Close photos">${ICON.x}</button><div class="strip">${x[9].map((k, i) => `<img src="${shot(k, 1000)}" alt="Photo ${i + 1} of ${x[9].length}">`).join("")}</div>
+    <div class="cap"><b>${money(x[3])}</b>${x[4] ? ` + ${money(x[4])} shipping` : ""} · sold as ${CONDS.find(([k]) => k === x[2])[1]}${slab ? ` · ${esc(slab)}` : ""} · ${esc(day(x[0]))}<div>${esc(x[7])}</div>${x[8] && x[8] !== x[7] ? `<div class="muted">${esc(x[8])}</div>` : ""}
+    <a href="https://www.tcgplayer.com/product/listing/${encodeURIComponent(x[6])}" target="_blank" rel="noopener">See it on TCGplayer ↗</a>${x[9].length > 1 ? `<span class="muted"> Swipe for ${x[9].length - 1} more</span>` : ""}</div>`;
+  sheet.append(el);
+  $("#vx").focus();
 }
 function condTable(c, p) {
   if (p == null) return `<div class="note">Couldn't load prices by condition. Check your connection.</div>`;
@@ -2837,6 +2907,9 @@ sheet.addEventListener("click", e => {
   // what's being typed is kept first: a tap on a button doesn't end that on an iPhone
   if (e.target.closest("button") && document.activeElement?.matches("#ownbox input")) document.activeElement.blur();
   const c = sheetCard, have = c && owned(c);
+  const shots = e.target.closest("[data-shots]");
+  if (shots) return openShots(shots.dataset.shots);
+  if (e.target.closest("#viewer")) { if (e.target.closest("#vx") || e.target.matches(".viewer, .strip")) $("#viewer").remove(); return; }
   const mine = e.target.closest("[data-copy-cond]");
   if (mine) return setCopyCond(c, +mine.dataset.copy, mine.dataset.copyCond);
   const pick = e.target.closest("[data-cond]");
@@ -2912,7 +2985,9 @@ sheet.addEventListener("change", e => {
 sheet.addEventListener("keydown", e => { if (e.target.matches("#ownbox input, #myprice") && e.key === "Enter") e.target.blur(); });
 document.addEventListener("keydown", e => {
   if (sheet.classList.contains("hidden") || e.target.matches("input, select")) return;
-  if (e.key === "Escape") closeCard();
+  if (e.key === "Escape" && $("#viewer")) $("#viewer").remove();
+  else if (e.key === "Escape") closeCard();
+  else if ($("#viewer")) return;
   else if (e.key === "ArrowLeft") stepCard(-1);
   else if (e.key === "ArrowRight") stepCard(1);
 });

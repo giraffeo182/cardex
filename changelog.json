@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.31.0",
+      "date": "2026-12-24",
+      "title": "When it last sold, with photos",
+      "notes": [
+        "Under a card's price: the day the version you picked last sold, and the last one in the condition you picked.",
+        "Recent sales lists that version's sales for the past year, like only the stamped reverse holos. Older ones have the week, since TCGplayer doesn't give the day.",
+        "Cards over $20 show sellers' photos of copies that sold, when there are any. Tap one to see it big, with what the seller wrote.",
+        "Slabs that sold as Near Mint are marked with their grade when the seller gives it, and don't count as the last sale.",
+        "The eBay sold button looks for the version you picked. Photos and exact days fill in over the next few days, cards over $50 first."
+      ]
+    },
+    {
       "version": "2.30.1",
       "date": "2026-12-24",
       "title": "The camera goes off when you leave Scan",
