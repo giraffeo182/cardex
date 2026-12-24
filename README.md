@@ -1,6 +1,6 @@
 # Cardex
 
-A light, fast Pokémon card dex for the phone. Browse every set or every Pokémon, filter by rarity, sort by price, search every card, and open any card for a big picture, its last sales, its prices by condition and a graph of its price since 2024. Sets, your collection and its portfolios have a graph of their value too. A copy can be a graded slab, valued at what those sell for ([PokeInvest](https://www.pokeinvest.io), asked for by the phone with your own free key).
+A light, fast Pokémon card dex for the phone. Browse every set or every Pokémon, filter by rarity, sort by price, search every card, and open any card for a big picture, its last sales, the sales its market price comes from, what sellers are asking, its prices by condition and a graph of its price since 2024. Sets, your collection and its portfolios have a graph of their value too. A copy can be a graded slab, valued at what those sell for ([PokeInvest](https://www.pokeinvest.io), asked for by the phone with your own free key).
 
 Add it to your home screen (Share → Add to Home Screen on iPhone, or Install app on Android) and it opens full screen like an app.
 

@@ -405,7 +405,7 @@ function viewAbout() {
 // have at a card show with no signal: the data (prices by condition, sales,
 // graphs, what the scanner needs) and the pictures (pics.js).
 const OFF = {job: null, note: {}, have: null, used: null, room: null, lang: store.get("picLang", "all"), big: store.get("picBig", true)};
-const DATA_MB = 43;      // what it comes to
+const DATA_MB = 60;      // what it comes to
 const PIC_KB = {en: [21.3, 114], jp: [15.7, 129], x: [46, 132], logo: 26, sprite: 1, art: 144};      // and a picture, on average: a card's small and big one
 const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${b >= 1e7 || !b ? Math.round(b / 1e6) : (b / 1e6).toFixed(1)} MB`;
 // the pictures to have: Map of its key (pics.js): how big one like it is. Set
@@ -2732,16 +2732,48 @@ function salesBox(c, p) {
   out.push(stat("Copies sold", `${year.toLocaleString()} <small>in a year</small>`, `${sold30.toLocaleString()} in the last 30 days`));
   if (r?.length > 3) out.push(stat("Sold for, past year", span(Math.min(r[6], ...mine.map(x => x[3])), Math.max(r[7], ...mine.map(x => x[3]))), "Lowest and highest sale"));
   const l = p.l?.[kind]?.[sheetCond], letter = Object.keys(FIN).find(k => FIN[k][0] === kind), a = p.a?.[letter];
-  if (l) out.push(stat("Cheapest for sale", money(l[0]), `${name}${l[1] ? ` + ${money(l[1])} shipping` : ", free shipping"}`));
-  else if (a && /NM|LP/.test(sheetCond)) out.push(stat("Cheapest for sale", money(a[0]), "Lightly Played or better"));
-  if (a?.[1]) out.push(stat("Middle asking price", money(a[1]), "Half are listed for less"));
+  if (l) out.push(stat("Lowest asking price", money(l[0]), `${name}${l[1] ? ` + ${money(l[1])} shipping` : ", free shipping"}`));
+  else if (a && /NM|LP/.test(sheetCond) && !(p.l?.[kind] && noneFor(p))) out.push(stat("Lowest asking price", money(a[0]), "Lightly Played or better"));
+  // (it's for every condition, so it can be under the only one there is in this one)
+  if (a?.[1] && !(l && l[0] > a[1])) out.push(stat("Middle asking price", money(a[1]), "Half are listed for less"));
   if (p.n) out.push(stat("For sale now", p.n.toLocaleString(), "Every version and condition"));
   const price = r?.[0], notes = [], shown = condPrice(c, sheetCond, undefined, sheetFin).p;
   if (price && shown && Math.max(price / shown, shown / price) > 1.5) notes.push(`TCGplayer's prices disagree: ${money(shown)} for the card overall, ${money(price)} for ${name} copies alone.`);
-  if (price != null && year < 6) notes.push(year ? `Only ${year} ${name} ${year === 1 ? "copy" : "copies"} sold in the past year, so the market price is a rough guess.`
+  const made = madeBox(p, kind, name, shown);
+  if (price != null && year < 6 && !made) notes.push(year ? `Only ${year} ${name} ${year === 1 ? "copy" : "copies"} sold in the past year, so the market price is a rough guess.`
     : `No ${name} copies sold in the past year, so the market price is from older sales.`);
-  if (l && price != null && l[0] > price * 1.25) notes.push(`The cheapest ${name} one for sale is asking ${Math.round((l[0] / price - 1) * 100)}% over market price.`);
-  return `<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${latest(c, p)}`;
+  return `<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${made}${asksBox(p, kind, name)}${latest(c, p)}`;
+}
+// where the market price comes from: the sales it's the average of (catalog.py's
+// CONDITION PRICES, "m"). Nothing for a card looked up before those were kept
+function madeBox(p, kind, name, shown) {
+  const m = p.m?.[kind]?.[sheetCond], price = p.v?.[kind]?.[sheetCond]?.[0];
+  if (!m || price == null) return "";
+  const [used, copies, weeks] = m, counted = weeks.slice(0, used), sold = `${name} ${copies === 1 ? "copy" : "copies"} sold there in the last six months`;
+  // the sum itself, when it's short and every price is known
+  const sum = copies > 1 && copies < 5 && counted.every(w => w.length === 3) ? counted.flatMap(([, n, x]) => Array(n).fill(money(x))) : null;
+  const why = used ? (copies === 1 ? `It's what the only ${sold} went for.` : `It's the average of the ${copies} ${sold}${sum ? `: (${sum.join(" + ")}) ÷ ${copies} = ${money(price)}` : ""}.`)
+      + (copies < 4 ? " With so few sales, one more can move it a lot." : "")
+    : !copies ? `No ${name} copies sold there in the last six months, so it's left over from older sales.`
+    : copies > 15 ? `TCGplayer goes by recent sales, and there were ${copies.toLocaleString()} ${sold}.`
+    : `TCGplayer goes by recent sales, but the ${copies} ${sold} ${copies === 1 ? "isn't" : "don't average out to"} exactly this price.`;
+  const old = shown && Math.abs(shown / price - 1) > .01 ? ` This was the price on ${esc(day(p.at))}.` : "";
+  const rows = weeks.map(([ago, n, a, b = a], i) => `<tr class="${used && i >= used ? "past" : ""}"><td>${esc(day(weekOf(p, ago)))}</td><td>${n.toLocaleString()}</td><td><b>${span(a, b)}</b></td>${used ? `<td>${i < used ? "✓" : "too old"}</td>` : ""}</tr>`).join("");
+  return `<h3 class="sech">Where ${money(price)} comes from</h3><div class="note why">${why}${old} What sellers are asking doesn't count.</div>
+    <table class="conds weeks"><thead><tr><th>Week of</th><th>Sold</th><th>${name}</th>${used ? "<th>Counted</th>" : ""}</tr></thead><tbody>${rows}</tbody></table>${used ? `<div class="note">TCGplayer only says it goes by recent sales. Cardex worked out which ones add up to it.</div>` : ""}`;
+}
+// the runs look at a card's 50 cheapest listings, and its Near Mint ones: whether
+// none in the condition picked means there are none
+const noneFor = p => p.n <= 50 || sheetCond === "NM";
+// what sellers are asking for this version, in each condition
+function asksBox(p, kind, name) {
+  const at = p.l?.[kind], l = at?.[sheetCond], most = p.v?.[kind]?.[sheetCond]?.[7];
+  if (!at) return "";
+  const rows = CONDS.filter(([k]) => at[k]).map(([k, n]) => `<tr class="${k === sheetCond ? "on" : ""}"><td>${n}</td><td>${at[k][2]?.toLocaleString() ?? ""}</td><td><b>${money(at[k][0])}</b><span class="s">${at[k][1] ? `+ ${money(at[k][1])} shipping` : "free shipping"}</span></td></tr>`).join("");
+  const why = !l ? noneFor(p) ? `No ${name} ones are for sale.` : `There's no ${name} one in the 50 cheapest listings of this card.` : `${l[2] === 1 ? `Only one ${name} copy is for sale, at` : `The cheapest ${name} one is`} ${money(l[0])}.${most && l[0] > most ? ` Nobody paid that much on TCGplayer in the past year: the most was ${money(most)}.` : ""}`;
+  return `<h3 class="sech">What sellers are asking</h3><div class="note why">${why}</div>
+    <table class="conds"><thead><tr><th>Condition</th><th>${CONDS.some(([k]) => at[k]?.[2]) ? "For sale" : ""}</th><th>Cheapest</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="note">On TCGplayer as of ${esc(day(p.at))}.</div>`;
 }
 function latest(c, p) {
   if (!p.s.length) return "";

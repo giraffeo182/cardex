@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.27.0",
+      "date": "2026-12-24",
+      "title": "Where a price comes from",
+      "notes": [
+        "A card's page shows where its market price comes from: the past year's sales of the version and condition you picked, which of them count, and the sum when there are only a few.",
+        "What sellers are asking has its own part, with how many are for sale, and tells you when nobody has paid that much in the past year.",
+        "TCGplayer doesn't publish its sum. For cards that rarely sell it's almost always the average of the last six months' sales; when that doesn't add up, the page says so.",
+        "Cards fill in as their prices are looked up again: ones over $50 first, the rest within about a week."
+      ]
+    },
+    {
       "version": "2.26.0",
       "date": "2026-12-24",
       "title": "Settings",
