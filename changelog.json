@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.26.0",
+      "date": "2026-12-24",
+      "title": "Settings",
+      "notes": [
+        "The ⓘ at the top is a gear now, and opens Settings: Prices, Card Counter, offline downloads and the version history.",
+        "Prices and Card Counter are off the Collection page. If Card Counter's key stops working, the Collection page tells you."
+      ]
+    },
+    {
       "version": "2.25.0",
       "date": "2026-12-24",
       "title": "Card Counter in your collection",

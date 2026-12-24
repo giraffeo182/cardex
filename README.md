@@ -15,9 +15,9 @@ Add it to your home screen (Share → Add to Home Screen on iPhone, or Install a
 - `words.bin`: two more, that tell a Japanese card from an English one and read the number along the bottom (`words_train.py` in PokeSniper makes it)
 - `stamped/un-*.webp` and `stamped/unstamped.json`: patches that take the 1st Edition stamp off TCGplayer's pictures (`unstamp.py` in PokeSniper makes them)
 - `signed.bin`: the players' signatures on World Championships cards, and where they are on each (`signatures/` in PokeSniper makes it)
-- `changelog.json`: Cardex's version history, newest first, shown on its What's new page. Add an entry at the top for every change
+- `changelog.json`: Cardex's version history, newest first, shown on its Settings page. Add an entry at the top for every change
 - `sw.js`: keeps the app on the phone so it opens instantly and offline, and shows the saved card pictures
-- `pics.js`: the pictures saved on the phone (cards, set logos, Pokémon), for `app.js` and `sw.js`. The ⓘ page downloads them, and all the card data, for offline
+- `pics.js`: the pictures saved on the phone (cards, set logos, Pokémon), for `app.js` and `sw.js`. The Settings page downloads them, and all the card data, for offline
 
 The card data isn't in this branch. It's on the `data` branch (`dex.json` with every card, `cond/<set>.json` with sales and prices by condition, `hist/<set>.json` with past prices, and `scan2.bin` with what every card looks like, for the camera, and `stamps/` with the spots that tell a stamped card from the plain one), rebuilt by `build_dex.py` in PokeSniper and replaced as a single commit each time, so daily prices never grow the repo. Card pictures are TCGplayer's (with the set's logo from `stamped/` drawn onto EX-era reverse holos) and Pokémon sprites are PokeAPI's.
 

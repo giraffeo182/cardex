@@ -376,9 +376,9 @@ function viewSets() {
   stickyShadow();
 }
 
-/* ================================================================ what's new */
+/* ================================================================ settings */
 // changelog.json, next to this script: Cardex's versions, newest first. The
-// ⓘ in the bar gets a dot until the newest one's been seen here.
+// gear in the bar gets a dot until the newest one's been seen here.
 const LOG = {list: null};
 async function loadChangelog() {
   try { LOG.list = (await (await fetch("changelog.json", {cache: "no-cache"})).json()).versions; } catch {}
@@ -390,9 +390,9 @@ function markNew() {
 }
 function viewAbout() {
   const top = LOG.list?.[0];
-  setTitle("Offline & what's new", top ? `Cardex ${top.version}` : "Cardex");
+  setTitle("Settings", top ? `Cardex ${top.version}` : "Cardex");
   if (top) store.set("seenVersion", top.version);
-  main.innerHTML = `<h2 class="sec">Offline</h2><div id="offline"></div>` + (!LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
+  main.innerHTML = `${priceBar()}${ccPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>` + (!LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
     : `<h2 class="sec">Version history</h2><div class="vers">${LOG.list.map((v, i) => `<div class="ver">
         <div class="hline"><b>v${esc(v.version)}${i ? "" : `<em class="tag">You're on this</em>`}</b><span>${esc(day(v.date))}</span></div>
         <h3>${esc(v.title)}</h3><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("")}</div>`);
@@ -1491,9 +1491,9 @@ function viewCol() {
       `<button class="chip ${p.id === pf ? "on" : ""}" data-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-pf-new>+ Portfolio</button></div>`;
   const linked = pf === CC_PF && ccKey();
   const tools = here ? `<div class="links pftools"><button class="btn" data-pf-rename>Rename</button>${linked ? "" : `<button class="btn" data-pf-delete>Delete portfolio</button>`}</div>` : "";
-  const none = linked ? `<div class="empty">Nothing in Card Counter right now.<br>Cards you add there show up here.</div>${ccPanel()}${tools}` : here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
-    : `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or scan one with the camera.</div>${ccPanel()}${backupPanel()}`;
-  const hero = tabs + (!mine.length ? none : `
+  const none = linked ? `<div class="empty">Nothing in Card Counter right now.<br>Cards you add there show up here.</div>${tools}` : here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
+    : `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or scan one with the camera.</div>${backupPanel()}`;
+  const hero = tabs + `<div id="ccwarn"></div>` + (!mine.length ? none : `
     <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}</div>
       <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div></div>
     <div class="graph" id="colgraph"></div>
@@ -1504,13 +1504,13 @@ function viewCol() {
       <div class="stat"><div class="k">Top card</div><div class="v">${money(best.p)}</div><div class="s">${esc(best.name)}</div></div>
     </div>
     ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}
-    ${tools}${priceBar()}${slabPanel()}${here && !linked ? "" : ccPanel()}${here ? "" : backupPanel()}
+    ${tools}${slabPanel()}${here ? "" : backupPanel()}
     <h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     <div class="sechead"><h2 class="sec">${here ? "Cards" : "Your cards"}</h2><button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button></div>`);
   cardList({hero, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
   if (mine.length) drawColGraph(mine, h);
-  ccSync();
+  drawCC(); ccSync();
   if (!mine.length) for (const id of ["#count", "#grid", ".tools"]) $(id)?.classList.add("hidden");
   drawSelBar();
 }
@@ -1606,7 +1606,9 @@ document.addEventListener("click", e => {
 // there (sold) comes out here. It only goes this way: Cardex never changes Card
 // Counter. It's read with a GitHub key that stays on this phone and isn't in a
 // backup, or with the dashboard's sign-in if that's in the same browser.
-const CC_PF = "cardcounter", CC_REPO = "giraffeo182/PokeSniper", CC = {busy: false, err: "", last: 0, form: false};
+// Linked on the Settings page.
+const CC_PF = "cardcounter", CC_REPO = "giraffeo182/PokeSniper", CC = {busy: false, err: "", keyErr: false, last: 0, form: false};
+const badKey = text => Object.assign(new Error(text), {keyErr: true});
 const CC_STAYS = "That's from Card Counter. Take it out there and it comes out here.";
 function dashKey() { try { const t = JSON.parse(localStorage.getItem("ps_token") || "null"); return /^gh|^github_pat_/.test(t) ? t : ""; } catch { return ""; } }
 function ccKey() { const k = store.get("ccKey", ""); return k === "dashboard" ? dashKey() : k; }
@@ -1617,8 +1619,8 @@ async function ccRead(key) {
     r = await fetch(`https://api.github.com/repos/${CC_REPO}/contents/collection.json`, {cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout?.(20e3),
       headers: {Authorization: `Bearer ${key}`, Accept: "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28"}});
   } catch { throw new Error("Couldn't reach GitHub. Check your connection."); }
-  if (r.status === 401) throw new Error("GitHub didn't accept the key. It may have expired: make a new one.");
-  if (r.status === 403 || r.status === 404) throw new Error("That key can't read PokeSniper. It needs that repository, with Contents: Read-only.");
+  if (r.status === 401) throw badKey("GitHub didn't accept the key. It may have expired: make a new one.");
+  if (r.status === 403 || r.status === 404) throw badKey("That key can't read PokeSniper. It needs that repository, with Contents: Read-only.");
   if (!r.ok) throw new Error(`GitHub isn't answering right now (${r.status}).`);
   const doc = await r.json().catch(() => null);
   if (!Array.isArray(doc?.cards) || !doc.cards.every(e => e && typeof e.key === "string")) throw new Error("Card Counter's list couldn't be read, so nothing was changed.");
@@ -1666,14 +1668,14 @@ async function ccSync(asked) {
     const list = await ccRead(key);
     if (ccKey() !== key) return;                       // unlinked meanwhile
     const got = ccApply(list), said = ccSaid(got);
-    CC.err = ""; store.set("ccAt", Date.now());
+    CC.err = ""; CC.keyErr = false; store.set("ccAt", Date.now());
     if (got.changed) colChanged();
     if (said) toast(`Card Counter: ${said}`); else if (asked) toast("Card Counter: nothing new");
-  } catch (e) { CC.err = e.message; if (asked) toast(e.message); }
+  } catch (e) { CC.err = e.message; CC.keyErr = !!e.keyErr; if (asked) toast(e.message); }
   finally { CC.busy = false; drawCC(); }
 }
 async function ccLink(key, keep) {
-  CC.busy = true; CC.err = ""; drawCC();
+  CC.busy = true; CC.err = ""; CC.keyErr = false; drawCC();
   try {
     const list = await ccRead(key);
     store.set("ccKey", keep); CC.form = false; CC.last = Date.now();
@@ -1682,7 +1684,7 @@ async function ccLink(key, keep) {
     toast(`Card Counter is linked${said ? `: ${said}` : ""}`);
   } catch (e) { CC.err = e.message; }
   CC.busy = false;
-  if (CUR.kind === "col") { if (CC.err) drawCC(); else rerender(); }
+  drawCC();
 }
 const CC_NEW = `https://github.com/settings/personal-access-tokens/new?name=Cardex&description=Cardex+reads+Card+Counter&target_name=${CC_REPO.split("/")[0]}&expires_in=366&contents=read`;
 const ccPanel = () => `<div class="panel" id="ccpanel">${ccPanelIn()}</div>`;
@@ -1696,6 +1698,9 @@ function ccPanelIn() {
     <div class="copyrow"><input data-cc-key type="password" placeholder="github_pat_…" aria-label="GitHub key" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn" data-cc-save ${CC.busy ? "disabled" : ""}>${CC.busy ? "Checking…" : "Link"}</button></div></div>`}`;
 }
 function drawCC() {
+  // on the Collection page only when it needs a new key
+  const warn = $("#ccwarn");
+  if (warn) warn.innerHTML = CC.keyErr && ccKey() ? `<div class="note pad"><span class="err">Card Counter isn't updating.</span> Its key needs replacing in <a href="#/about"><u>Settings</u></a>.</div>` : "";
   const el = $("#ccpanel"), typed = el?.querySelector("[data-cc-key]")?.value;
   if (!el) return;
   el.innerHTML = ccPanelIn();
@@ -1714,7 +1719,7 @@ document.addEventListener("click", e => {
   }
   if (hit("[data-cc-off]") && confirm("Unlink Card Counter? Its key comes off this phone. The cards and the portfolio stay, but won't change with Card Counter any more.")) {
     try { localStorage.removeItem("cardex.ccKey"); localStorage.removeItem("cardex.ccAt"); } catch {}
-    CC.err = ""; CC.form = false; rerender();
+    CC.err = ""; CC.keyErr = false; CC.form = false; rerender();
   }
 });
 
