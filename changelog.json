@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.24.1",
+      "date": "2026-12-24",
+      "title": "Faster picture download",
+      "notes": [
+        "Pictures download 12 at a time instead of 4. What you've already downloaded stays, and it carries on from there."
+      ]
+    },
+    {
       "version": "2.24.0",
       "date": "2026-12-24",
       "title": "Card data keeps itself up to date",

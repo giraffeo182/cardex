@@ -583,7 +583,7 @@ async function savePics() {
       if (got.length >= 40) await save();
     };
     try {
-      await several(4, todo, job, async ([id, about]) => {
+      await several(12, todo, job, async ([id, about]) => {
         if (typeof id === "string") { await other(id); job.done += about; job.n++; return; }
         if (checking) await checking;
         const n = ++asked, {status, buf, type} = await tryFetch(picURL(id), {cache: "no-store"});
