@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.33.0",
+      "date": "2026-12-24",
+      "title": "Pictures for the cards that had none",
+      "notes": [
+        "The XY Trainer Kits Latias & Latios and Bisharp & Wigglytuff, and the Sun & Moon kit Lycanroc & Alolan Raichu, have all their pictures, energies included. So do 41 Japanese cards from Pokémon VS.",
+        "About 850 other cards TCGplayer has no picture of show the regular version or another print of the same card. The card's page says so when it isn't a picture of that exact one.",
+        "They're all in the Pictures download in Settings. If you've downloaded already, it only gets the new ones.",
+        "46 cards still have no picture: 4 No. 1, 2 and 3 Trainer cards, 38 Japanese ones, mostly old promos without a number, and 4 only printed in other languages."
+      ]
+    },
+    {
       "version": "2.32.1",
       "date": "2026-12-24",
       "title": "Delta Reign has its logo",

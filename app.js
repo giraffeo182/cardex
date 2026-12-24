@@ -35,7 +35,10 @@ const cardImg = (id, size = "200w") => `https://tcgplayer-cdn.tcgplayer.com/prod
 // PokéTruc's; its name on a blank when there isn't one
 const blank = c => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 279"><rect width="200" height="279" fill="#8886"/><g fill="#888" font-family="sans-serif" text-anchor="middle"><text x="100" y="132" font-size="16" font-weight="bold">${esc(c.name)}</text><text x="100" y="156" font-size="13">No picture</text></g></svg>`);
 // (c.pic: the card whose picture's shown for one TCGplayer has none of, null for a blank)
-const pic = (c, big) => c.pic !== undefined ? (c.pic ? pic(c.pic, big) : blank(c)) : !c.x ? cardImg(c.id, big ? "in_1000x1000" : "200w")
+// (c.own: where its picture is when that's not TCGplayer: pictures.py has the same two)
+const ownPic = (where, big) => { const n = where.indexOf("/"), at = where.slice(n + 1);
+  return where.startsWith("s/") ? `https://images.scrydex.com/pokemon/${at}/${big ? "large" : "small"}` : `https://assets.tcgdex.net/en/${at}/${big ? "high" : "low"}.webp`; };
+const pic = (c, big) => c.own ? ownPic(c.own, big) : c.pic !== undefined ? (c.pic ? pic(c.pic, big) : blank(c)) : !c.x ? cardImg(c.id, big ? "in_1000x1000" : "200w")
   : c.x.pic ? `https://poketruc.com/cards/${big ? "" : "thumbs/"}${encodeURIComponent(c.x.pic)}.avif` : blank(c);
 const SPRITES = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon";
 const sprite = n => `${SPRITES}/${n}.png`;
@@ -104,6 +107,8 @@ function setData(doc) {
   for (const c of cards) if (c.set.jp && (c.set.ww || !doc.jpn)) c.only = true;
   for (let i = 0, n = 0; n < (doc.jpn?.only.length || 0); n++) cards[i += doc.jpn.only[n]].only = true;
   for (let n = 0, all = doc.jpn?.bare || []; n < all.length; n += 2) cards[all[n]].pic = cards[all[n + 1]] || null;
+  for (let n = 0, all = doc.pics?.own || []; n < all.length; n += 2) cards[all[n]].own = all[n + 1];
+  for (const i of doc.pics?.like || []) cards[i].like = true;
   for (let n = 0, all = doc.jpn?.same || []; n < all.length; n += 2) for (const i of all[n]) same.set(i, same.has(i) ? [...same.get(i), ...all[n + 1]] : all[n + 1]);
   const bySet = sets.map(() => []), byDex = new Map(), repsOf = new Map(), byId = new Map(), byKey = new Map();
   for (const c of cards) {
@@ -407,7 +412,7 @@ function viewAbout() {
 // graphs, what the scanner needs) and the pictures (pics.js).
 const OFF = {job: null, note: {}, have: null, used: null, room: null, lang: store.get("picLang", "all"), big: store.get("picBig", true)};
 const DATA_MB = 60;      // what it comes to
-const PIC_KB = {en: [21.3, 114], jp: [15.7, 129], x: [46, 132], logo: 26, sprite: 1, art: 144};      // and a picture, on average: a card's small and big one
+const PIC_KB = {en: [21.3, 114], jp: [15.7, 129], x: [46, 132], own: [40, 313], logo: 26, sprite: 1, art: 144};      // and a picture, on average: a card's small and big one
 const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${b >= 1e7 || !b ? Math.round(b / 1e6) : (b / 1e6).toFixed(1)} MB`;
 // the pictures to have: Map of its key (pics.js): how big one like it is. Set
 // logos and Pokémon first, there are few of them, then the cards: your own and
@@ -415,11 +420,12 @@ const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${b >= 1e7 || !b ? 
 function picList() {
   const list = new Map(), big = new Map(), add = c => {
     if (OFF.lang !== "all" && c.set.jp && !owned(c)) return;
-    const at = c.pic !== undefined ? c.pic : c;         // the card whose picture it shows
+    let at = c;                                          // the card whose picture it shows
+    while (at && !at.own && at.pic !== undefined) at = at.pic;
     if (!at || (at.x && !at.x.pic)) return;
-    const [s, b] = PIC_KB[at.x ? "x" : at.set.jp ? "jp" : "en"];
-    list.set(at.x ? Pics.key(pic(at)) : at.id, s * 1e3);
-    if (OFF.big) big.set(at.x ? Pics.key(pic(at, true)) : -at.id, b * 1e3);
+    const other = at.own || at.x, [s, b] = PIC_KB[at.own ? "own" : at.x ? "x" : at.set.jp ? "jp" : "en"];
+    list.set(other ? Pics.key(pic(at)) : at.id, s * 1e3);
+    if (OFF.big) big.set(other ? Pics.key(pic(at, true)) : -at.id, b * 1e3);
   };
   for (const s of D.sets) if (s.logo && (OFF.lang === "all" || !s.jp)) list.set(Pics.key(s.logo), PIC_KB.logo * 1e3);
   for (const n of D.mons.keys()) { list.set(sprite(n), PIC_KB.sprite * 1e3); if (OFF.big) big.set(artwork(n), PIC_KB.art * 1e3); }
@@ -2820,7 +2826,8 @@ function tcgUrl(c) {
 const kindOf = (c, fin) => finOf(c, fin) ? FIN[fin][0] : mainPrinting(c, CV.get(c.id)) || (c.fin ? FIN[c.fin[0][0]][0] : null);
 const sheetKind = c => kindOf(c, sheetFin);
 // what's changed by picking another version or condition
-const drawnNote = c => c.pic ? `There's no picture of this one. This is the ${c.pic.set.jp ? "regular" : "English"} one.` : stampOff(c, sheetFin) ? "The picture was of a 1st Edition, so Cardex took the stamp off." : stampOn(c, sheetFin) ? "There's no picture of the stamped one, so Cardex drew the stamp on." : "";
+const drawnNote = c => c.own ? "" : c.like ? "There's no picture of this one. This is another print of it, so the art may be different."
+  : c.pic ? `There's no picture of this one. This is the ${c.set.jp && !c.pic.set.jp ? "English" : "regular"} one.` : stampOff(c, sheetFin) ? "The picture was of a 1st Edition, so Cardex took the stamp off." : stampOn(c, sheetFin) ? "There's no picture of the stamped one, so Cardex drew the stamp on." : "";
 function drawPicked(c) {
   $("#stamp").innerHTML = stampOn(c, sheetFin);
   $("#drawn").innerHTML = drawnNote(c);
