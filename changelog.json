@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.30.0",
+      "date": "2026-12-24",
+      "title": "e-Reader cards, and a tidier Search page",
+      "notes": [
+        "Search \"grovyle e reader\" for only the cards with the e-Reader strip: Expedition, Aquapolis, Skyridge, the ones in EX Ruby & Sapphire, Sandstorm, Dragon and Team Magma vs Team Aqua, and a few promos. It's under Special cards too.",
+        "The lists on the Search page, like Special cards and Rarities, are closed until you tap them, and the text above them is gone.",
+        "How a search was read, like Grass type, has an ✕ on it, so it's clear that tapping takes it off. With it off, \"grovyle leaf\" finds the ones with a leaf attack, not every Grovyle."
+      ]
+    },
+    {
       "version": "2.29.0",
       "date": "2026-12-24",
       "title": "What it's listed for, when you scan",
@@ -26,7 +36,7 @@
       "notes": [
         "A card's page shows where its market price comes from: the past year's sales of the version and condition you picked, which of them count, and the sum when there are only a few.",
         "What sellers are asking has its own part, with how many are for sale, and tells you when nobody has paid that much in the past year.",
-        "TCGplayer doesn't publish its sum. For cards that rarely sell it's almost always the average of the last six months' sales; when that doesn't add up, the page says so.",
+        "TCGplayer doesn't publish its sum. For cards that rarely sell it's usually the average of the last six months' sales; when that doesn't add up, the page says so.",
         "Cards fill in as their prices are looked up again: ones over $50 first, the rest within about a week."
       ]
     },

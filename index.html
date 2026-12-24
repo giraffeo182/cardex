@@ -87,13 +87,20 @@ select.sort { flex: none; width: 128px; min-width: 0; text-overflow: ellipsis; h
 .chip.opt.on .n { color: var(--muted); opacity: 1; }
 .chip.opt::before { content: ""; width: 12px; height: 12px; border-radius: 4px; border: 1.5px solid var(--faint); }
 .chip.opt.on::before { background: var(--accent); border-color: var(--accent); }
+.chip.read svg { width: 13px; height: 13px; color: var(--muted); }
 .chip.read { border-style: dashed; color: var(--muted); text-decoration: line-through; }
 .chip.read.on { background: var(--panel2); border-style: solid; border-color: var(--accent); color: var(--text); text-decoration: none; }
 .count .read { margin-top: 3px; }
 .try { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0; }
 .try .chip { color: var(--text); }
 .subsets { grid-column: 1 / -1; min-width: 0; padding: 0 2px 20px; }
-.subsets h3 { margin: 18px 0 8px; font-size: 14px; }
+.subsets details { border-bottom: 1px solid var(--line); }
+.subsets summary { display: flex; align-items: center; gap: 8px; padding: 14px 2px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
+.subsets summary::-webkit-details-marker { display: none; }
+.subsets summary .n { font-size: 12.5px; font-weight: 500; color: var(--faint); }
+.subsets summary::after { content: ""; width: 8px; height: 8px; margin: -4px 6px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.subsets details[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+.subsets details .try { padding-bottom: 16px; }
 .subsets .try { justify-content: flex-start; margin: 0; gap: 6px; }
 .subsets .chip { height: 32px; padding: 0 11px; }
 .artist { display: block; margin: 4px 0; padding: 4px 0; color: var(--muted); font-size: 13.5px; }

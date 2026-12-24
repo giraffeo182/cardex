@@ -40,7 +40,7 @@ const Search = (() => {
 
   /* ------------------------------------------------------------ what a card can be called */
   const TRAINER = new Set(["Supporter", "Item", "Stadium", "Tool", "Technical Machine", "Trainer"]);
-  const TYPES = {Grass: ["grass", "leaf"], Fire: ["fire"], Water: ["water"], Lightning: ["lightning", "electric"], Psychic: ["psychic"],
+  const TYPES = {Grass: ["grass", "leaf", "leaves"], Fire: ["fire"], Water: ["water"], Lightning: ["lightning", "electric"], Psychic: ["psychic"],
     Fighting: ["fighting"], Darkness: ["darkness", "dark"], Metal: ["metal", "steel"], Fairy: ["fairy"], Dragon: ["dragon"], Colorless: ["colorless", "normal"]};
   // only with "type" after it
   const TYPES_TOO = {Grass: ["bug", "green"], Fire: ["red"], Water: ["ice", "blue"], Lightning: ["thunder", "yellow"], Psychic: ["ghost", "purple"], Fighting: ["rock", "ground"],
@@ -51,7 +51,7 @@ const Search = (() => {
   const STARTERS = [1, 152, 252, 387, 495, 650, 722, 810, 906];                // nine in a row from each
   const ERAS = {"Mega Evolution": ["mega evolution", "me", "mega"], "Scarlet & Violet": ["scarlet violet", "sv"], "Sword & Shield": ["sword shield", "swsh"],
     "Sun & Moon": ["sun moon", "sm"], "XY": ["xy"], "Black & White": ["black white", "bw"], "HeartGold & SoulSilver": ["heartgold soulsilver", "heart gold soul silver", "hgss"],
-    "Platinum": ["platinum"], "Diamond & Pearl": ["diamond pearl", "dp"], "POP Series": ["pop series", "pop"], "EX": ["ex"], "e-Card": ["e card", "ecard", "e reader", "ereader"],
+    "Platinum": ["platinum"], "Diamond & Pearl": ["diamond pearl", "dp"], "POP Series": ["pop series", "pop"], "EX": ["ex"], "e-Card": ["e card", "ecard"],
     "Neo": ["neo"], "Gym": ["gym"], "Base": ["base"]};
   const ONLY_WITH_ERA = new Set(["mega", "ex", "base", "me"]);
   const WOTC = new Set(["Base", "Gym", "Neo", "e-Card"]);
@@ -67,6 +67,16 @@ const Search = (() => {
     || (c.r === "Secret Rare" && ["Sword & Shield", "Sun & Moon", "XY", "Black & White"].includes(c.set.era) && !alt(f) && !/\bVMAX$/.test(f.name) && !f.kinds.has("Supporter"));
   const goldStar = (c, f) => c.dex.length > 0 && /\bStar$/.test(f.name) && !/Prism Star$/.test(f.name);
   const SIR = is("Special Illustration Rare", "Special Art Rare"), IR = is("Illustration Rare", "Art Rare");
+  // The strip of dots a Game Boy's e-Reader read: every card of the e-Card sets counts,
+  // though their holos hadn't one. After those only Pokémon that aren't holo had it, till
+  // EX Team Magma vs Team Aqua, where the teams' own hadn't (counted against
+  // pastebin.com/KDtmdPM0 and looked at, as were the promos, on 2026-12-24)
+  const READER_SETS = new Set(["expedition", "aquapolis", "skyridge", "e-reader-sample-cards", "jp-pokemon-e-starter-deck", "jp-base-expansion-pack", "jp-the-town-on-no-map",
+    "jp-wind-from-the-sea", "jp-split-earth", "jp-mysterious-mountains", "jp-theater-limited-vs-pack", "jp-mcdonalds-pokemon-e-minimum-pack"]);
+  const READER_TOO = new Set(["ex-ruby-sapphire", "ex-sandstorm", "ex-dragon", "ex-team-magma-vs-team-aqua"]);
+  const READER_PROMOS = new Set([86555, 85928, 90031, 85934, 89948, 84399, 87604, 87231, 86649, 86663, 153316, 153317, 153319, 145343, 707213, 707229]);
+  const eReader = (c, f) => READER_SETS.has(c.set.slug) || READER_PROMOS.has(c.id)
+    || (READER_TOO.has(c.set.slug) && c.dex.length > 0 && ["Common", "Uncommon", "Rare"].includes(c.r) && !/\bTeam (Magma|Aqua)/.test(f.name));
   const printed = letters => c => !!c.fin && c.fin.some(([k]) => letters.includes(k));
 
   // [what it's called here, the ways to say it, the test, and more:
@@ -120,6 +130,8 @@ const Search = (() => {
     ["Gold Star", ["gold star", "goldstar", "star"], goldStar],
     ["Prism Star", ["prism star", "prism"], (c, f) => /Prism Star$/.test(f.name) || c.r === "Prism Rare"],
     ["Crystal type", ["crystal", "crystal type"], c => ["skyridge", "aquapolis"].includes(c.set.slug) && c.dex.length > 0 && beyond(c)],
+    ["e-Reader", ["e reader", "ereader", "e reader card", "dot code"], eReader],
+    ["No e-Reader", ["no e reader", "non e reader", "without e reader"], (c, f) => /\bno e-?reader\b/.test(f.notes), {lets: "VR"}],
     ["Delta Species", ["delta species", "delta", "delta type"], (c, f) => /\bdelta species\b/.test(f.notes)],
     ["Radiant", ["radiant", "radiant rare", "kagayaku"], (c, f) => ["Radiant Rare", "Kagayaku"].includes(c.r) || /^Radiant /.test(f.name)],
     ["Shining", ["shining pokemon", "shining"], (c, f) => /^Shining /.test(f.name)],
@@ -195,7 +207,7 @@ const Search = (() => {
   ].map(([label, say, test, more = {}], n) => ({n, label, say, test, ...more}));
   // what the Search page lists, by their names above: a tap types the first way to say it
   const GROUPS = [
-    ["Special cards", ["Gold Star", "Delta Species", "Crystal type", "Shining", "ex", "Prime", "LV.X", "LEGEND", "Mega", "Primal", "BREAK", "GX", "TAG TEAM", "Prism Star", "V", "VMAX",
+    ["Special cards", ["Gold Star", "Delta Species", "e-Reader", "Crystal type", "Shining", "ex", "Prime", "LV.X", "LEGEND", "Mega", "Primal", "BREAK", "GX", "TAG TEAM", "Prism Star", "V", "VMAX",
       "VSTAR", "V-UNION", "Radiant", "Amazing Rare", "ACE SPEC"]],
     ["Rarities", ["Illustration Rare", "Special Illustration Rare", "Full art", "Alt art", "Secret Rare", "Rainbow Rare", "Gold", "Hyper Rare", "Mega Hyper Rare", "Mega Attack Rare",
       "Black White Rare", "Double Rare", "Ultra Rare", "Shiny", "Shiny Ultra Rare", "Holo", "Promo"]],
@@ -235,7 +247,7 @@ const Search = (() => {
       if (!s) {
         const notes = [...c.name.matchAll(/\(([^)]*)\)|\[([^\]]*)\]/g)].map(m => m[1] || m[2]);
         for (const w of wordsOf(c.name.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, " "))) bare.add(w);
-        seen.set(text, s = {words: wordsOf(text), name: c.name.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, "").replace(/\s+/g, " ").trim(), notes: plain([...notes, c.v].join(" · "))});
+        seen.set(text, s = {words: wordsOf(text.replace(/\bno e-?reader\b/gi, " ")), name: c.name.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, "").replace(/\s+/g, " ").trim(), notes: plain([...notes, c.v].join(" · "))});
       }
       for (const w of s.words) put(names, w, c.i);
       const [type = "", stage = ""] = (kind?.k[kind.c[c.i]] || "").split("|");
@@ -507,6 +519,8 @@ const Search = (() => {
       const own = !loose && here.some(l => l.own);
       const mask = textMask(w, {last: last && (n === 1 || !here.length), loose, own});
       if (mask) out.push({i, j: i + 1, mask});
+      // "leaf" with the Grass type tapped off: an attack with that in its name too
+      if (moves.has(w) && lex.some(x => x.i === i && x.j === i + 1 && off.has(x.l.label))) out.push({i, j: i + 1, mask: lexMask(withMove(moves.get(w), w))});
       // a word that says nothing, or part of a phrase that's been switched off
       if ((STOP.has(w) && n > 1 && !inside(i, i + 1)) || (offHere && !mask)) out.push({i, j: i + 1, mask: null});
       if (joined(w, words[i + 1])) out.push({i, j: i + 2, mask: textMask(w + words[i + 1])});

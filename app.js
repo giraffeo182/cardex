@@ -704,19 +704,20 @@ function viewMon(n, sub) {
   };
 }
 let searchText = "";
-const TRY = ["grovyle leaf", "lycanroc illustration rare", "art by arita", "hydro pump", "pikachu cameo", "gengar 1st edition", "charizard alt art under $300"];
-// everything there is to pick from, under the examples: each types itself in.
-// How many cards each has is counted a few at a time, so typing isn't held up
-const COUNTS = {of: null, n: new Map()};
+// everything there is to pick from, in sections that open: each types itself in.
+// How many cards each has is counted once its section's open, a few at a time, so
+// typing isn't held up. open: the ones opened since the app was
+const COUNTS = {of: null, n: new Map(), open: new Set()};
 function drawSubsets(el) {
   if (COUNTS.of !== D) { COUNTS.of = D; COUNTS.n = new Map(); }
   const all = Search.subsets(), left = [];
-  el.innerHTML = all.map(([title, items]) => `<h3>${esc(title)}</h3><div class="try">${items.map(x => {
+  el.innerHTML = all.map(([title, items]) => `<details data-section="${esc(title)}" ${COUNTS.open.has(title) ? "open" : ""}><summary>${esc(title)}<span class="n">${items.length}</span></summary><div class="try">${items.map(x => {
     const n = x.n ?? COUNTS.n.get(x.label);
-    if (n === undefined) left.push(x.label);
     return `<button class="chip" data-try="${esc(x.say)}" data-count="${esc(x.label)}">${esc(x.label)}<span class="n">${n === undefined ? "" : n.toLocaleString()}</span></button>`;
-  }).join("")}</div>`).join("");
+  }).join("")}</div></details>`).join("");
+  let busy = false;
   const more = () => {
+    busy = false;
     if (!el.isConnected || COUNTS.of !== D) return;
     for (const label of left.splice(0, 3)) {
       const n = Search.count(label);
@@ -724,9 +725,15 @@ function drawSubsets(el) {
       const b = el.querySelector(`[data-count="${CSS.escape(label)}"] .n`);
       if (b) b.textContent = n.toLocaleString();
     }
-    if (left.length) setTimeout(more, 25);
+    if (left.length) { busy = true; setTimeout(more, 25); }
   };
-  if (left.length) setTimeout(more, 120);
+  for (const box of el.querySelectorAll("details")) box.addEventListener("toggle", () => {
+    const title = box.dataset.section;
+    if (!box.open) return COUNTS.open.delete(title);
+    COUNTS.open.add(title);
+    for (const x of all.find(([t]) => t === title)[1]) if (x.n === undefined && !COUNTS.n.has(x.label) && !left.includes(x.label)) left.push(x.label);
+    if (left.length && !busy) { busy = true; setTimeout(more, 60); }
+  });
 }
 // look something up from anywhere, like a card's artist
 function searchFor(text) {
@@ -776,7 +783,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     // tap one to have it be just a word
     const found = f.q.trim() ? Search.find(f.q, base, new Set(f.off)) : null;
     f.off = found ? found.phrases.filter(p => !p.on).map(p => p.label) : [];
-    $("#read").innerHTML = (found?.phrases || []).map(p => `<button class="chip read ${p.on ? "on" : ""}" data-read="${esc(p.label)}" aria-pressed="${p.on}">${esc(p.label)}</button>`).join("");
+    $("#read").innerHTML = (found?.phrases || []).map(p => `<button class="chip read ${p.on ? "on" : ""}" data-read="${esc(p.label)}" aria-pressed="${p.on}" aria-label="${p.on ? `Don't read it as ${esc(p.label)}` : `Read it as ${esc(p.label)}`}">${esc(p.label)}${p.on ? ICON.x : ICON.plus}</button>`).join("");
     $("#read").classList.toggle("hidden", !found?.phrases.length);
     // (asked for by name, like "staff", the ones that are switched off are let in)
     const lets = k => search && !!found?.lets.includes(k);
@@ -856,8 +863,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     $("#grid").innerHTML = "";
     CUR.drawn = 0;
     CUR.tile = c => tile(c, `${ver(c) ? `${FIN[ver(c)][1]} · ` : ""}${subOf ? subOf(c) : showSet(c) ? c.set.name : short(c.r)}`, ver(c));
-    if (idle) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1; padding: 24px 16px 4px">Say it how you would: a name with a type, a rarity, a set, an artist, an attack, a price. Spelling doesn't have to be right.
-      <div class="try">${TRY.map(t => `<button class="chip" data-try="${esc(t)}">${esc(t)}</button>`).join("")}</div>Or pick one of these.</div><div class="subsets" id="subsets"></div>`;
+    if (idle) $("#grid").innerHTML = `<div class="subsets" id="subsets"></div>`;
     else if (!list.length) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">${!base.length ? empty : f.own === "need" && tog.length && tog.every(owned) ? "You have every one. Nice." : "No cards match."}</div>`;
     else drawMore();
     if (idle) drawSubsets($("#subsets"));
