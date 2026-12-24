@@ -400,21 +400,31 @@ function viewAbout() {
 // Cards, main prices and the app are always on the phone. The rest is fetched
 // when it's needed and kept from then on; these two get all of it at once, to
 // have at a card show with no signal: the data (prices by condition, sales,
-// graphs, what the scanner needs) and TCGplayer's pictures (pics.js).
-const OFF = {job: null, note: {}, have: null, used: null, room: null, scope: store.get("picScope", "en")};
-const DATA_MB = 43, PIC_KB = {en: 21.3, jp: 15.7};      // what they come to: all of the data, and a picture on average
+// graphs, what the scanner needs) and the pictures (pics.js).
+const OFF = {job: null, note: {}, have: null, used: null, room: null, lang: store.get("picLang", "all"), big: store.get("picBig", true)};
+const DATA_MB = 43;      // what it comes to
+const PIC_KB = {en: [21.3, 114], jp: [15.7, 129], x: [46, 132], logo: 26, sprite: 1, art: 144};      // and a picture, on average: a card's small and big one
 const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${b >= 1e7 || !b ? Math.round(b / 1e6) : (b / 1e6).toFixed(1)} MB`;
-// the pictures to have, your own cards' first and then the newest sets': Map of
-// TCGplayer's number: how big one like it is
-function picList(scope) {
-  const list = new Map(), add = c => {
+// the pictures to have: Map of its key (pics.js): how big one like it is. Set
+// logos and Pokémon first, there are few of them, then the cards: your own and
+// then the newest sets', and all the small ones before any big one
+function picList() {
+  const list = new Map(), big = new Map(), add = c => {
+    if (OFF.lang !== "all" && c.set.jp && !owned(c)) return;
     const at = c.pic !== undefined ? c.pic : c;         // the card whose picture it shows
-    if (at && !at.x && (scope === "all" || !c.set.jp || owned(c))) list.set(at.id, PIC_KB[at.set.jp ? "jp" : "en"] * 1e3);
+    if (!at || (at.x && !at.x.pic)) return;
+    const [s, b] = PIC_KB[at.x ? "x" : at.set.jp ? "jp" : "en"];
+    list.set(at.x ? Pics.key(pic(at)) : at.id, s * 1e3);
+    if (OFF.big) big.set(at.x ? Pics.key(pic(at, true)) : -at.id, b * 1e3);
   };
+  for (const s of D.sets) if (s.logo && (OFF.lang === "all" || !s.jp)) list.set(Pics.key(s.logo), PIC_KB.logo * 1e3);
+  for (const n of D.mons.keys()) { list.set(sprite(n), PIC_KB.sprite * 1e3); if (OFF.big) big.set(artwork(n), PIC_KB.art * 1e3); }
   for (const e of COL.data.cards) { const c = D.byKey.get(e.key); if (c) add(c); }
   for (const s of [...D.sets].sort((a, b) => !!a.jp - !!b.jp || b.date.localeCompare(a.date))) D.bySet[s.i].forEach(add);
+  for (const [k, v] of big) list.set(k, v);
   return list;
 }
+const picURL = k => typeof k === "string" ? k : cardImg(Math.abs(k), k < 0 ? "in_1000x1000" : "200w");
 const MONTH = 30 * 864e5;
 async function countOffline() {
   try {
@@ -426,25 +436,31 @@ async function countOffline() {
   } catch { OFF.have ||= {ids: new Set(), none: new Set(), bytes: 0}; }
   drawOffline();
 }
+// once it's been going for a bit
+function timeLeft(job) {
+  const s = (Date.now() - job.at) / 1000, left = s * (job.total - job.done) / job.done / 60;
+  return s < 20 || !job.done ? "" : left < 1.5 ? ", about a minute left" : left < 90 ? `, about ${Math.round(left)} minutes left` : `, about ${(left / 60).toFixed(1).replace(".0", "")} hours left`;
+}
 function drawOffline() {
   const el = $("#offline");
   if (!el || !D) return;
   const job = OFF.job, saved = store.get("offData", null), have = OFF.have;
   const running = kind => `<progress max="${job.total}" value="${job.done}"></progress>
-    <div class="muted">${kind === "pics" ? `${job.done.toLocaleString()} of ${plural(job.total, "picture")}` : `${Math.floor(100 * job.done / job.total)}%`}, ${size(job.bytes)} downloaded. Keep Cardex open.</div>
+    <div class="muted">${kind === "pics" ? `${job.n.toLocaleString()} of ${plural(job.of, "picture")}` : `${Math.floor(100 * job.done / job.total)}%`}, ${size(job.bytes)} downloaded${timeLeft(job)}. Keep Cardex open.</div>
     <div class="links"><button class="btn" data-off-stop>${job.stop ? "Stopping…" : "Stop"}</button></div>`;
   const note = k => OFF.note[k] ? `<div class="err">${esc(OFF.note[k])}</div>` : "";
   const stale = saved && saved.prices !== D.raw.prices, off = job ? "disabled" : "";
-  const list = have && !job && picList(OFF.scope), left = list && [...list].filter(([id]) => !have.ids.has(id) && !have.none.has(id));
+  const list = have && !job && picList(), left = list && [...list].filter(([id]) => !have.ids.has(id) && !have.none.has(id));
   if (list) OFF.all = [...list.values()].reduce((n, b) => n + b, 0);
   const more = left && left.reduce((n, [, b]) => n + b, 0);
   el.innerHTML = `<div class="panel"><div class="hline"><b>Card data</b><span class="muted">about ${DATA_MB} MB</span></div>
       <div class="muted">Every card's prices by condition, recent sales, price graphs, and everything the scanner uses. The cards and their main prices are always saved.</div>
       ${job?.kind === "data" ? running("data") : `${saved ? `<div>Saved, with prices from ${esc(priceAt(saved.prices))}.${stale ? " There are newer ones." : ""}</div>` : ""}${note("data")}
       <div class="links"><button class="btn ${saved && !stale ? "" : "primary"}" data-off-data ${off}>${saved ? "Update" : "Download card data"}</button></div>`}</div>
-    <div class="panel"><div class="hline"><b>Card pictures</b><span class="muted">${OFF.all ? `about ${size(OFF.all)}` : ""}</span></div>
-      <div class="muted">A small picture of every card TCGplayer has one of. The big ones you see when you open a card still need a connection. Use Wi-Fi.</div>
-      ${job?.kind === "pics" ? running("pics") : !left ? (have ? "" : `<div class="muted">Checking what's saved…</div>`) : `<div class="chips">${[["en", "English"], ["all", "English and Japanese"]].map(([k, t]) => `<button class="chip ${OFF.scope === k ? "on" : ""}" data-off-scope="${k}" ${off}>${t}</button>`).join("")}</div>
+    <div class="panel"><div class="hline"><b>Pictures</b><span class="muted">${OFF.all ? `about ${size(OFF.all)}` : ""}</span></div>
+      <div class="muted">Every card there's a picture of, set logos and Pokémon. Full size is the sharp picture you see when you open a card. Use Wi-Fi: you can stop and carry on later.</div>
+      ${job?.kind === "pics" ? running("pics") : !left ? (have ? "" : `<div class="muted">Checking what's saved…</div>`) : `<div class="chips">${[["en", "English"], ["all", "Every language"]].map(([k, t]) => `<button class="chip ${OFF.lang === k ? "on" : ""}" data-off-lang="${k}" ${off}>${t}</button>`).join("")}</div>
+      <div class="chips">${[["", "Small only"], ["1", "Full size too"]].map(([k, t]) => `<button class="chip ${OFF.big === !!k ? "on" : ""}" data-off-big="${k}" ${off}>${t}</button>`).join("")}</div>
       ${have.ids.size ? `<div>${plural(have.ids.size, "picture")} saved, ${size(have.bytes)}.${left.length ? "" : " That's all of them."}</div>` : ""}${note("pics")}
       <div class="links">${left.length ? `<button class="btn primary" data-off-pics ${off}>Download ${have.ids.size ? `${left.length.toLocaleString()} more` : "pictures"}, about ${size(more)}</button>` : ""}${have.ids.size ? `<button class="btn" data-off-clear ${off}>Delete pictures</button>` : ""}</div>`}</div>
     ${OFF.used ? `<div class="note pad">Cardex is using about ${size(OFF.used)} on this phone, by the browser's count.</div>` : ""}`;
@@ -456,9 +472,9 @@ const pause = ms => new Promise(ok => setTimeout(ok, ms));
 let awake = null;
 const stayAwake = async () => { try { awake = await navigator.wakeLock?.request("screen"); } catch {} };
 document.addEventListener("visibilitychange", () => { if (OFF.job && document.visibilityState === "visible") stayAwake(); });
-async function offJob(kind, total, work) {
+async function offJob(kind, total, of, work) {
   if (OFF.job) return;
-  const job = OFF.job = {kind, total, done: 0, bytes: 0, stop: false};
+  const job = OFF.job = {kind, total, of, done: 0, n: 0, bytes: 0, at: Date.now(), stop: false};
   OFF.note[kind] = ""; drawOffline(); stayAwake();
   navigator.storage?.persist?.().catch(() => {});
   try { await work(job); }
@@ -486,10 +502,10 @@ async function several(n, list, job, one) {
 async function tryFetch(url, opts) {
   for (let n = 0; ; n++) try {
     const r = await fetch(url, {...opts, signal: AbortSignal.timeout?.(60e3)});
-    return {status: r.status, buf: r.ok ? await r.arrayBuffer() : null};
+    return {status: r.status, buf: r.ok ? await r.arrayBuffer() : null, type: r.headers.get("content-type")};
   } catch (e) { if (n === 3) throw e; await pause(1500 * (n + 1)); }
 }
-const saveData = () => offJob("data", D.sets.length + 64 + 2, async job => {
+const saveData = () => offJob("data", D.sets.length + 64 + 2, 0, async job => {
   const cache = await openCache(), prices = D.raw.prices, cards = D.cards.length;
   if (!cache) throw {say: "This browser won't let Cardex save files."};
   const get = async url => {
@@ -518,16 +534,16 @@ const saveData = () => offJob("data", D.sets.length + 64 + 2, async job => {
 // enough of being asked. After a run of them, one it did have says which it is,
 // and if that's refused too this stops there.
 async function savePics() {
-  const have = OFF.have, todo = [...picList(OFF.scope)].filter(([id]) => !have.ids.has(id) && !have.none.has(id));
+  const have = OFF.have, todo = [...picList()].filter(([id]) => !have.ids.has(id) && !have.none.has(id));
   const need = todo.reduce((n, [, b]) => n + b, 0);
   if (OFF.room != null && need > OFF.room && !confirm(`This needs about ${size(need)}, and this phone only has about ${size(OFF.room)} for Cardex. Download what fits?`)) return;
-  await offJob("pics", todo.length, async job => {
+  await offJob("pics", need, todo.length, async job => {
     // missing: [when it was asked for, id]. Only sure once one asked for later came
-    let got = [], missing = [], asked = 0, lastGood = 0, good = have.ids.values().next().value ?? null, checking = null;
+    let got = [], gone = [], missing = [], asked = 0, lastGood = 0, good = [...have.ids].find(k => k > 0) ?? null, checking = null;
     const unsure = () => missing.filter(([n]) => n > lastGood);
     const save = async () => {
-      const g = got, m = missing.filter(([n]) => n < lastGood).map(([, id]) => id);
-      got = []; missing = unsure();
+      const g = got, m = [...gone, ...missing.filter(([n]) => n < lastGood).map(([, id]) => id)];
+      got = []; gone = []; missing = unsure();
       if (g.length || m.length) await Pics.put(g, m);
     };
     const refused = {say: "TCGplayer stopped handing out pictures. Try again in a few hours."};
@@ -536,14 +552,27 @@ async function savePics() {
       if (good == null || !(await tryFetch(cardImg(good), {cache: "no-store"})).buf) throw refused;
       lastGood = Math.max(lastGood, n); await save();
     };
+    // from the other places a 404 says there's none. One that fails otherwise a
+    // few times is left alone, and what it has stays on the list
+    const tired = new Map();
+    const other = async url => {
+      const at = new URL(url).host;
+      if (tired.get(at) >= 5) return;
+      const {status, buf, type} = await tryFetch(url, {cache: "no-store"});
+      if (buf) { got.push([url, {b: buf, t: type}]); job.bytes += buf.byteLength; }
+      else if (status === 404) gone.push(url);
+      else tired.set(at, (tired.get(at) || 0) + 1);
+      if (got.length >= 40) await save();
+    };
     try {
-      await several(4, todo, job, async ([id]) => {
+      await several(4, todo, job, async ([id, about]) => {
+        if (typeof id === "string") { await other(id); job.done += about; job.n++; return; }
         if (checking) await checking;
-        const n = ++asked, {status, buf} = await tryFetch(cardImg(id), {cache: "no-store"});
-        if (buf) { got.push([id, buf]); job.bytes += buf.byteLength; if (n > lastGood) { lastGood = n; good = id; } }
+        const n = ++asked, {status, buf, type} = await tryFetch(picURL(id), {cache: "no-store"});
+        if (buf) { got.push([id, {b: buf, t: type}]); job.bytes += buf.byteLength; if (n > lastGood) { lastGood = n; good = Math.abs(id); } }
         else if (status === 403 || status === 404) missing.push([n, id]);
         else throw refused;
-        job.done++;
+        job.done += about; job.n++;
         if (unsure().length >= 25) await (checking ||= check().finally(() => { checking = null; }));
         else if (got.length >= 40) await save();
       });
@@ -555,8 +584,9 @@ document.addEventListener("click", async e => {
   const hit = s => e.target.closest(s);
   if (hit("[data-off-stop]")) { if (OFF.job) { OFF.job.stop = true; drawOffline(); } return; }
   if (OFF.job) return;
-  const scope = hit("[data-off-scope]");
-  if (scope) { OFF.scope = scope.dataset.offScope; store.set("picScope", OFF.scope); return drawOffline(); }
+  const lang = hit("[data-off-lang]"), big = hit("[data-off-big]");
+  if (lang) { OFF.lang = lang.dataset.offLang; store.set("picLang", OFF.lang); return drawOffline(); }
+  if (big) { OFF.big = !!big.dataset.offBig; store.set("picBig", OFF.big); return drawOffline(); }
   if (hit("[data-off-data]")) return saveData();
   if (hit("[data-off-pics]")) return savePics();
   if (hit("[data-off-clear]") && confirm(`Delete the ${plural(OFF.have.ids.size, "picture")} saved on this phone? You can download them again.`)) { await Pics.clear().catch(() => {}); OFF.note.pics = ""; countOffline(); }

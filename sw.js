@@ -4,7 +4,7 @@
 // The card data is kept by the page (app.js), and pictures by the browser, or
 // here for good once they're downloaded (pics.js).
 importScripts("pics.js");
-const SHELL = "cardex-shell-v25";
+const SHELL = "cardex-shell-v26";
 const FILES = ["./", "index.html", "app.js", "search.js", "pics.js", "scan.js", "finish.bin", "more.bin", "labels.bin", "twins.bin", "words.bin", "stamped/unstamped.json", "changelog.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "stamped/ex-team-rocket-returns.webp", "stamped/ex-deoxys.webp", "stamped/ex-emerald.webp", "stamped/ex-unseen-forces.webp", "stamped/ex-delta-species.webp", "stamped/ex-legend-maker.webp", "stamped/ex-holon-phantoms.webp", "stamped/ex-crystal-guardians.webp", "stamped/ex-dragon-frontiers.webp", "stamped/ex-power-keepers.webp"];
 
 self.addEventListener("install", e => {
@@ -20,10 +20,10 @@ async function keepExtra() {
     for (const r of await old.keys()) if (EXTRA.test(new URL(r.url).pathname) && !await shell.match(r)) await shell.put(r, await old.match(r));
   }
 }
-const PICTURE = /^https:\/\/tcgplayer-cdn\.tcgplayer\.com\/product\/(\d+)_200w\.jpg$/;
-async function picture(request, id) {
-  const saved = await Pics.get(id).catch(() => null);
-  return saved ? new Response(saved, {headers: {"content-type": "image/jpeg"}}) : fetch(request);
+async function picture(request) {
+  const saved = await Pics.get(Pics.key(request.url)).catch(() => null);
+  // (2.22.0 kept only the small ones, without their type)
+  return saved ? new Response(saved.b || saved, {headers: {"content-type": saved.t || "image/jpeg"}}) : fetch(request);
 }
 self.addEventListener("activate", e => {
   e.waitUntil(keepExtra().catch(() => {}).then(() => caches.keys())
@@ -31,8 +31,8 @@ self.addEventListener("activate", e => {
     .then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", e => {
-  const url = new URL(e.request.url), pic = e.request.destination === "image" && PICTURE.exec(e.request.url);
-  if (pic) return e.respondWith(picture(e.request, +pic[1]));
+  const url = new URL(e.request.url);
+  if (e.request.destination === "image" && url.protocol === "https:" && url.origin !== location.origin) return e.respondWith(picture(e.request));
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.includes("/data/")) return;
   e.respondWith(caches.open(SHELL).then(async cache => {
     const saved = await cache.match(e.request, {ignoreSearch: true});

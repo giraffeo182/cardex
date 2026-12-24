@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.23.0",
+      "date": "2026-12-24",
+      "title": "Every picture, full size",
+      "notes": [
+        "The picture download on the ⓘ page now has the sharp, full-size pictures too, so opening a card looks the same with no signal.",
+        "It covers every language exclusive that has a picture, set logos and the Pokémon as well. Everything comes to about 8 GB.",
+        "For less, pick English or Small only: small English pictures are about 600 MB.",
+        "It says about how long is left. You can stop and carry on whenever you like."
+      ]
+    },
+    {
       "version": "2.22.0",
       "date": "2026-12-24",
       "title": "Download everything for offline",

@@ -1,4 +1,4 @@
-// The card pictures saved on the phone, by TCGplayer's number: written by the
+// The pictures saved on the phone, by their key (see key): written by the
 // page (savePics in app.js), read by the service worker (sw.js). A database and
 // not the cache the rest is in, because that slows down with tens of thousands
 // of things in it. "none" has the cards TCGplayer has no picture of, and when
@@ -19,7 +19,12 @@ const Pics = (() => {
     catch (e) { if (e?.name === "QuotaExceededError") throw e; opening = null; return what(await open()); }
   }
   const store = (db, s) => db.transaction(s).objectStore(s);
+  // what a picture's kept under: TCGplayer's number for its small picture of a
+  // card, minus that for the big one, and the address for one from anywhere else
+  const CARD = /^https:\/\/tcgplayer-cdn\.tcgplayer\.com\/product\/(\d+)_(200w|in_1000x1000)\.jpg$/;
+  const key = url => { const m = CARD.exec(url); return m ? (m[2] === "200w" ? 1 : -1) * m[1] : new URL(url).href; };
   return {
+    key,
     get: id => use(db => answer(store(db, "pics").get(id))),
     count: () => use(db => answer(store(db, "pics").count())),
     ids: () => use(db => answer(store(db, "pics").getAllKeys())),
@@ -30,15 +35,15 @@ const Pics = (() => {
         return ids.filter((_, i) => at[i] > since);
       });
     },
-    // got: [[id, ArrayBuffer]...], none: [id...]
+    // got: [[key, {b: ArrayBuffer, t: its type}]...], none: [key...]
     put: (got, none = []) => use(db => new Promise((ok, no) => {
       const t = db.transaction(["pics", "none", "meta"], "readwrite"), meta = t.objectStore("meta");
       t.oncomplete = () => ok();
       t.onabort = () => no(t.error);
-      for (const [id, buf] of got) t.objectStore("pics").put(buf, id);
+      for (const [id, x] of got) t.objectStore("pics").put(x, id);
       for (const id of none) t.objectStore("none").put(Date.now(), id);
       const was = meta.get("bytes");
-      was.onsuccess = () => meta.put((was.result || 0) + got.reduce((n, [, b]) => n + b.byteLength, 0), "bytes");
+      was.onsuccess = () => meta.put((was.result || 0) + got.reduce((n, [, x]) => n + x.b.byteLength, 0), "bytes");
     })),
     clear: () => use(db => new Promise((ok, no) => {
       const t = db.transaction(["pics", "none", "meta"], "readwrite");
