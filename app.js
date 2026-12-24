@@ -2673,12 +2673,29 @@ function drawSheet(c) {
 function priceBox(c) {
   const {p, est} = condPrice(c, sheetCond, undefined, sheetFin), name = CONDS.find(([k]) => k === sheetCond)[1];
   const picks = c.fin ? `<div class="condpick finpick" role="group" aria-label="Version">${c.fin.map(([k], i) => `<button class="${(sheetFin || c.fin[0][0]) === k ? "on" : ""}" data-fin="${i ? k : ""}">${FIN[k][1]}</button>`).join("")}</div>` : "";
-  if (p == null && sheetFin) return `<div class="price"><b>—</b><span class="muted">no sales of the ${FIN[sheetFin][1]} yet</span></div>${picks}`;
-  if (p == null) return `<div class="price"><b>—</b><span class="muted">${c.x ? "no price found for it yet" : "no sales or listings on TCGplayer"}</span></div>${myPriceBox(c)}`;
+  if (p == null && sheetFin) return `<div class="price"><b>—</b><span class="muted">no sales of the ${FIN[sheetFin][1]} yet</span></div>${askLine(c)}${picks}`;
+  if (p == null) return `<div class="price"><b>—</b><span class="muted">${c.x ? "no price found for it yet" : "no sales or listings on TCGplayer"}</span></div>${askLine(c)}${myPriceBox(c)}`;
   const why = sheetFin ? (est ? "estimated" : "") : c.k === 4 && sheetCond === "NM" ? `${c.x.shop}, ${day(c.x.at)}` : sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
-  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market price"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>${picks}
+  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "market price"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>${askLine(c, p)}${picks}
     ${condPicks("data-cond", sheetCond)}
     ${c.k === 5 ? myPriceBox(c) : ""}`;
+}
+// the cheapest copy for sale of the version and condition picked: {p, ship, n: how
+// many there are, when that's known, near: it's for Lightly Played or better}
+function askOf(c) {
+  const d = COND.done?.get(c.id), kind = sheetKind(c), l = d?.l?.[kind]?.[sheetCond];
+  if (l) return {p: l[0], ship: l[1], n: l[2]};
+  const a = d?.a?.[Object.keys(FIN).find(k => FIN[k][0] === kind)];
+  return a?.[0] && /NM|LP/.test(sheetCond) && !(d.l && noneFor(d)) ? {p: a[0], near: true} : null;
+}
+// TCGplayer's own page has this one in big print, not the market price, so it's
+// what people at card shows tend to quote
+function askLine(c, market) {
+  const x = askOf(c);
+  if (!x || (c.k === 3 && !sheetFin)) return "";      // (its price is that already)
+  const off = market ? Math.round((x.p / market - 1) * 100) : 0;
+  const more = [x.near ? "Lightly Played or better" : "", x.n === 1 ? "only one listed" : "", x.ship ? `+ ${money(x.ship)} shipping` : "", off ? `${Math.abs(off).toLocaleString()}% ${off > 0 ? "over" : "under"} market` : ""].filter(Boolean).join(", ");
+  return `<div class="price ask"><b>${money(x.p)}</b><span class="muted">lowest listing on TCGplayer${more ? `<br>${more}` : ""}</span></div>`;
 }
 const myPriceBox = c => `<label class="paid myprice"><span>Your own price for it</span><span class="field">$<input id="myprice" inputmode="decimal" placeholder="0.00" value="${COL.data.prices[c.key]?.toFixed(2) || ""}"></span></label>`;
 function showConds(c, p) {
@@ -2732,8 +2749,6 @@ function salesBox(c, p) {
   out.push(stat("Copies sold", `${year.toLocaleString()} <small>in a year</small>`, `${sold30.toLocaleString()} in the last 30 days`));
   if (r?.length > 3) out.push(stat("Sold for, past year", span(Math.min(r[6], ...mine.map(x => x[3])), Math.max(r[7], ...mine.map(x => x[3]))), "Lowest and highest sale"));
   const l = p.l?.[kind]?.[sheetCond], letter = Object.keys(FIN).find(k => FIN[k][0] === kind), a = p.a?.[letter];
-  if (l) out.push(stat("Lowest asking price", money(l[0]), `${name}${l[1] ? ` + ${money(l[1])} shipping` : ", free shipping"}`));
-  else if (a && /NM|LP/.test(sheetCond) && !(p.l?.[kind] && noneFor(p))) out.push(stat("Lowest asking price", money(a[0]), "Lightly Played or better"));
   // (it's for every condition, so it can be under the only one there is in this one)
   if (a?.[1] && !(l && l[0] > a[1])) out.push(stat("Middle asking price", money(a[1]), "Half are listed for less"));
   if (p.n) out.push(stat("For sale now", p.n.toLocaleString(), "Every version and condition"));

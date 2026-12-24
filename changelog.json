@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.28.0",
+      "date": "2026-12-24",
+      "title": "TCGplayer's big number, up top",
+      "notes": [
+        "Under the market price, a card's page now shows the lowest listing on TCGplayer in the same size, and how far over or under market it is. It's the number TCGplayer's own page has in big print, so it's what people at shows may quote you.",
+        "It goes by the version and condition you picked, and says when there's only one listed."
+      ]
+    },
+    {
       "version": "2.27.0",
       "date": "2026-12-24",
       "title": "Where a price comes from",
