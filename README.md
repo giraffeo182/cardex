@@ -6,7 +6,7 @@ Add it to your home screen (Share → Add to Home Screen on iPhone, or Install a
 
 - `index.html`: the page and its styles
 - `app.js`: everything it does
-- `search.js`: finds cards from what you'd call them ("grovyle leaf", "lycanroc IR"). `LEXICON` in it has everything it understands
+- `search.js`: finds cards from what you'd call them ("grovyle leaf", "art by arita", "pikachu cameo"). `LEXICON` in it has everything it understands, `GROUPS` the ones listed on the Search page
 - `scan.js`: recognizes a card in a camera picture
 - `finish.bin`: what `scan.js` learned from photos: finding a card despite foil and glare, and three small neural networks for reverse holos, ball patterns and 1st Editions (`finish_train.py` and `look_train.py` in PokeSniper make it)
 - `more.bin`: more to know some cards by than their picture: BREAK and LEGEND cards, which are sideways, and pale foil cards, by what they look like in photos, and the backs, which aren't any card (`look_train.py` in PokeSniper makes it)
@@ -22,4 +22,4 @@ The card data isn't in this branch. It's on the `data` branch (`dex.json` with e
 
 To try it on a PC: run `python build_dex.py` in PokeSniper (it writes `data/` here), then serve this folder, for example `python -m http.server 8791`, and open http://localhost:8791.
 
-Which Pokémon have cameos on which cards comes from [RotomAmiti's Cameo Pokémon Card Database](https://docs.google.com/spreadsheets/d/18nIkOgqQrHZTz0TrH_gL1e1nL1RcHiCmPF5finAjToY), and which cards never came out in English from [Bulbapedia](https://bulbapedia.bulbagarden.net/).
+Who drew each card and its attacks come from [pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) and [TCGdex](https://tcgdex.dev). Which Pokémon have cameos on which cards comes from [RotomAmiti's Cameo Pokémon Card Database](https://docs.google.com/spreadsheets/d/18nIkOgqQrHZTz0TrH_gL1e1nL1RcHiCmPF5finAjToY), and which cards never came out in English from [Bulbapedia](https://bulbapedia.bulbagarden.net/).

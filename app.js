@@ -461,10 +461,43 @@ function viewMon(n, sub) {
   };
 }
 let searchText = "";
-const TRY = ["grovyle leaf", "lycanroc illustration rare", "charizard alt art", "eeveelution SIR", "gengar 1st edition", "pikachu under $5"];
+const TRY = ["grovyle leaf", "lycanroc illustration rare", "art by arita", "hydro pump", "pikachu cameo", "gengar 1st edition", "charizard alt art under $300"];
+// everything there is to pick from, under the examples: each types itself in.
+// How many cards each has is counted a few at a time, so typing isn't held up
+const COUNTS = {of: null, n: new Map()};
+function drawSubsets(el) {
+  if (COUNTS.of !== D) { COUNTS.of = D; COUNTS.n = new Map(); }
+  const all = Search.subsets(), left = [];
+  el.innerHTML = all.map(([title, items]) => `<h3>${esc(title)}</h3><div class="try">${items.map(x => {
+    const n = x.n ?? COUNTS.n.get(x.label);
+    if (n === undefined) left.push(x.label);
+    return `<button class="chip" data-try="${esc(x.say)}" data-count="${esc(x.label)}">${esc(x.label)}<span class="n">${n === undefined ? "" : n.toLocaleString()}</span></button>`;
+  }).join("")}</div>`).join("");
+  const more = () => {
+    if (!el.isConnected || COUNTS.of !== D) return;
+    for (const label of left.splice(0, 3)) {
+      const n = Search.count(label);
+      COUNTS.n.set(label, n);
+      const b = el.querySelector(`[data-count="${CSS.escape(label)}"] .n`);
+      if (b) b.textContent = n.toLocaleString();
+    }
+    if (left.length) setTimeout(more, 25);
+  };
+  if (left.length) setTimeout(more, 120);
+}
+// look something up from anywhere, like a card's artist
+function searchFor(text) {
+  searchText = text;
+  if (CUR.kind !== "search") { forward = true; location.hash = "#/search"; return; }
+  sheetPushed = false;
+  location.replace("#/search");
+  const input = $(".tools input");
+  input.value = text; input.dispatchEvent(new Event("input")); window.scrollTo(0, 0);
+}
+
 function viewSearch() {
   setTitle("Search", "Every card in every set");
-  cardList({base: D.cards, kind: "search", placeholder: "Name, type, rarity…", showSet: () => true, search: true});
+  cardList({base: D.cards, kind: "search", placeholder: "Name, type, artist…", showSet: () => true, search: true});
   setTimeout(Search.warm, 60);
   const input = $(".tools input");
   if (!input.value && !matchMedia("(pointer: coarse)").matches) input.focus();
@@ -496,14 +529,16 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   };
   CUR.progress = progressLine;
   const update = () => {
-    const okV = c => !filters || OPT.variants || !c.v, okN = c => !filters || OPT.ntl || !c.ntl, okR = c => !filters || OPT.reprints || !rep(c);
     // what was typed means (search.js), and how each part of it was read:
     // tap one to have it be just a word
     const found = f.q.trim() ? Search.find(f.q, base, new Set(f.off)) : null;
     f.off = found ? found.phrases.filter(p => !p.on).map(p => p.label) : [];
     $("#read").innerHTML = (found?.phrases || []).map(p => `<button class="chip read ${p.on ? "on" : ""}" data-read="${esc(p.label)}" aria-pressed="${p.on}">${esc(p.label)}</button>`).join("");
     $("#read").classList.toggle("hidden", !found?.phrases.length);
-    const okJ = c => !search || OPT.japan || !c.set.jp || !!found?.lang;
+    // (asked for by name, like "staff", the ones that are switched off are let in)
+    const lets = k => search && !!found?.lets.includes(k);
+    const okV = c => !filters || OPT.variants || !c.v || lets("V"), okN = c => !filters || OPT.ntl || !c.ntl || lets("N"), okR = c => !filters || OPT.reprints || !rep(c) || lets("R");
+    const okJ = c => !search || OPT.japan || !c.set.jp || lets("J");
     const idle = search && !found && !f.rar.length;
     // the toggles and their counts, for what's here (of what's found, in Search)
     const pool = search && found ? found.list : base;
@@ -577,10 +612,11 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     $("#grid").innerHTML = "";
     CUR.drawn = 0;
     CUR.tile = c => tile(c, `${ver(c) ? `${FIN[ver(c)][1]} · ` : ""}${subOf ? subOf(c) : showSet(c) ? c.set.name : short(c.r)}`, ver(c));
-    if (idle) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">Say it how you would: a name with a type, a rarity, a set, an era, a number, a price. Spelling doesn't have to be right.
-      <div class="try">${TRY.map(t => `<button class="chip" data-try="${esc(t)}">${esc(t)}</button>`).join("")}</div>Or pick a rarity above to see every one.</div>`;
+    if (idle) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1; padding: 24px 16px 4px">Say it how you would: a name with a type, a rarity, a set, an artist, an attack, a price. Spelling doesn't have to be right.
+      <div class="try">${TRY.map(t => `<button class="chip" data-try="${esc(t)}">${esc(t)}</button>`).join("")}</div>Or pick one of these.</div><div class="subsets" id="subsets"></div>`;
     else if (!list.length) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">${!base.length ? empty : f.own === "need" && tog.length && tog.every(owned) ? "You have every one. Nice." : "No cards match."}</div>`;
     else drawMore();
+    if (idle) drawSubsets($("#subsets"));
   };
   CUR.update = update;
   let t = 0;
@@ -611,7 +647,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   };
   $("#grid").onclick = e => {
     const say = e.target.closest("[data-try]");
-    if (say) { const input = $(".tools input"); input.value = say.dataset.try; input.dispatchEvent(new Event("input")); return; }
+    if (say) { const input = $(".tools input"); input.value = say.dataset.try; input.dispatchEvent(new Event("input")); window.scrollTo(0, 0); return; }
     const b = e.target.closest("[data-i]");
     if (!b) return;
     const c = D.cards[+b.dataset.i];
@@ -2222,6 +2258,7 @@ function syncSheet(id) {
   drawSheet(c);
   sheet.scrollTop = 0;
 }
+const artistOf = c => D.raw.more?.a[(D.raw.more.ac[c.i] || 0) - 1] || "";
 function drawSheet(c) {
   const i = CUR.shown.indexOf(c), n = CUR.shown.length;
   const s = c.set;
@@ -2243,6 +2280,7 @@ function drawSheet(c) {
       <div class="info">
         <h2>${esc(c.name)}</h2>
         <div class="sub">${[c.num, c.r || "No rarity", c.v].filter(Boolean).map(esc).join(" · ")}</div>
+        ${artistOf(c) ? `<button class="artist" data-say="art by ${esc(artistOf(c))}">Art by <u>${esc(artistOf(c))}</u></button>` : ""}
         <a class="setl" href="#/set/${esc(s.slug)}">${s.logo ? `<img src="${esc(s.logo)}" alt="">` : ""}<span>${esc(s.name)} · ${esc(day(c.date))}</span></a>
         ${base ? `<div class="note">Reprint of <a href="#/set/${esc(base.set.slug)}?c=${base.id}" style="text-decoration:underline">${esc(base.name)} ${esc(base.num)}</a> from ${esc(base.set.name)}</div>` : ""}
         ${c.ntl ? `<div class="note">Not tournament legal</div>` : ""}
@@ -2379,6 +2417,8 @@ sheet.addEventListener("click", e => {
   if (pick) { sheetCond = pick.dataset.cond; sheetGr = null; $("#ownbox").innerHTML = ownBox(c); return drawPicked(c); }
   const ver = e.target.closest("[data-fin]");
   if (ver) { sheetFin = ver.dataset.fin; return drawPicked(c); }
+  const say = e.target.closest("[data-say]");
+  if (say) return searchFor(say.dataset.say + " ");
   if (e.target.closest("#own-add, #own-slab")) return addCard(c, sheetCond, sheetFin, sheetGr);
   if (e.target.closest("#own-plus")) return setOwned(c, [...have.copies, newCopy(sheetCond, sheetFin)]);
   const pf = e.target.closest("[data-copy-pf]");

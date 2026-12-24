@@ -2,6 +2,19 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.19.0",
+      "date": "2026-12-23",
+      "title": "Search by artist, attack and cameo",
+      "notes": [
+        "Search by who drew it: \"arita\", \"art by yuka morii\", \"sugimori mewtwo\". Each card shows its artist now too. Tap the name for everything they drew.",
+        "Search by attack or ability: \"hydro pump\", \"blastoise hydro pump\", \"rain dance\". When the attack is also a type or a name, add the word: \"psychic attack\".",
+        "Search by cameo: \"pikachu cameo\" is every card with Pikachu somewhere in the picture, and \"cameo\" is all of them.",
+        "The Search page lists every subset to tap, with how many cards each has: Gold Star, Delta Species, Trainer Gallery, Shiny Vault, Dark Pokémon, Master Ball pattern, staff promos and about 100 more, plus the 30 artists with the most cards.",
+        "New ones it understands: Tera, Ancient, Future, Single, Rapid and Fusion Strike, Ultra Beasts, Team Plasma, Pokémon SP, regional forms, Prize Pack, World Championship decks and more.",
+        "The artist is known for 96% of English cards and 71% of Japanese ones. The rest, mostly promos and trainer kits, won't come up when you search by artist."
+      ]
+    },
+    {
       "version": "2.18.0",
       "date": "2026-12-23",
       "title": "Search the way you'd say it",
