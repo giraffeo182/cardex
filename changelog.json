@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.25.0",
+      "date": "2026-12-24",
+      "title": "Card Counter in your collection",
+      "notes": [
+        "Link the PokeSniper dashboard's Card Counter on the Collection page: its cards go in your collection, with what you paid, in a portfolio of their own.",
+        "When you sell a card and take it out of Card Counter, it comes out of Cardex the next time you open it. If you have a few of the same card, the one with that price paid goes.",
+        "It only goes one way: Cardex never changes Card Counter. A card you'd already added yourself isn't counted twice.",
+        "It needs a GitHub key that can only read, which stays on your phone and isn't put in backups. The steps are on the page."
+      ]
+    },
+    {
       "version": "2.24.1",
       "date": "2026-12-24",
       "title": "Faster picture download",

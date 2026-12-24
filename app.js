@@ -9,7 +9,8 @@
  * (and /cameos, /prints, /japan), #/scan, #/search, #/col, and ?c=<TCGplayer id> for a
  * card's close-up, so the phone's back button does what you'd expect.
  *
- * The collection is kept on the phone and nowhere else: see "collection".
+ * The collection is kept on the phone and nowhere else: see "collection". The
+ * dashboard's Card Counter can be linked, to put its cards in there too.
  */
 "use strict";
 
@@ -178,6 +179,7 @@ async function boot() {
     try { setData(await hit.json()); route(); } catch { D = null; }
   }
   checkForUpdate(!D).then(weekly);
+  ccSync();
 }
 // bust: skip GitHub's few-minute cache too, for right after a refresh.
 // Says whether new data came in.
@@ -203,6 +205,7 @@ async function checkForUpdate(first, bust) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && D && Date.now() - lastCheck > 30 * 60e3) checkForUpdate(false).then(weekly);
+  if (document.visibilityState === "visible" && D) ccSync();
 });
 
 // prices by condition, one small file per set, fetched when a card is opened
@@ -1085,7 +1088,9 @@ function colPersist() {
   catch { toast("Couldn't save: this phone's storage for Cardex is full or turned off."); }
 }
 // a new copy, in the portfolio you have open
-const newCopy = (cond = "NM", fin = "", gr = null) => ({paid: null, cond, fin, pf: COL.pf ? [COL.pf] : [], ...(readGrade(gr) && {gr: readGrade(gr)})});
+// (Card Counter's gets its cards from there: see ccSync())
+const addTo = () => COL.pf && !(COL.pf === CC_PF && ccKey()) ? COL.pf : null;
+const newCopy = (cond = "NM", fin = "", gr = null) => ({paid: null, cond, fin, pf: addTo() ? [addTo()] : [], ...(readGrade(gr) && {gr: readGrade(gr)})});
 
 // what was paid, on the copies with a price
 function paidFor(c, copies) {
@@ -1110,7 +1115,7 @@ function addCard(c, cond, fin, gr) {
   const was = owned(c)?.copies || [];
   fin = finOf(c, fin);
   setOwned(c, [...was, newCopy(cond, fin, gr)]);
-  toast(`Added ${c.name}${gr ? `, ${gradeName(gr)}` : cond && cond !== "NM" ? `, ${condName(cond)}` : ""}${fin ? `, ${FIN[fin][1].replace("Rev", "rev").replace("Reg", "reg").replace("Holo", "holo")}` : ""}${COL.pf ? ` to ${portfolio(COL.pf).name}` : ""}`, () => setOwned(c, was));
+  toast(`Added ${c.name}${gr ? `, ${gradeName(gr)}` : cond && cond !== "NM" ? `, ${condName(cond)}` : ""}${fin ? `, ${FIN[fin][1].replace("Rev", "rev").replace("Reg", "reg").replace("Holo", "holo")}` : ""}${addTo() ? ` to ${portfolio(addTo()).name}` : ""}`, () => setOwned(c, was));
   // ask the browser not to clear it when the phone runs low on space
   navigator.storage?.persist?.().catch(() => {});
 }
@@ -1484,9 +1489,10 @@ function viewCol() {
       <div class="sbody"><div class="hline"><b>${esc(s.name)}</b><span>${n} / ${of}</span></div><div class="meter"><i style="width:${(n / of * 100).toFixed(1)}%"></i></div></div></a>`;
   const tabs = `<div class="chips pfs" id="pfs"><button class="chip ${pf ? "" : "on"}" data-pf="">All cards</button>${COL.data.portfolios.map(p =>
       `<button class="chip ${p.id === pf ? "on" : ""}" data-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-pf-new>+ Portfolio</button></div>`;
-  const tools = here ? `<div class="links pftools"><button class="btn" data-pf-rename>Rename</button><button class="btn" data-pf-delete>Delete portfolio</button></div>` : "";
-  const none = here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
-    : `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or scan one with the camera.</div>${backupPanel()}`;
+  const linked = pf === CC_PF && ccKey();
+  const tools = here ? `<div class="links pftools"><button class="btn" data-pf-rename>Rename</button>${linked ? "" : `<button class="btn" data-pf-delete>Delete portfolio</button>`}</div>` : "";
+  const none = linked ? `<div class="empty">Nothing in Card Counter right now.<br>Cards you add there show up here.</div>${ccPanel()}${tools}` : here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
+    : `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or scan one with the camera.</div>${ccPanel()}${backupPanel()}`;
   const hero = tabs + (!mine.length ? none : `
     <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}</div>
       <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div></div>
@@ -1498,12 +1504,13 @@ function viewCol() {
       <div class="stat"><div class="k">Top card</div><div class="v">${money(best.p)}</div><div class="s">${esc(best.name)}</div></div>
     </div>
     ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}
-    ${tools}${priceBar()}${slabPanel()}${here ? "" : backupPanel()}
+    ${tools}${priceBar()}${slabPanel()}${here && !linked ? "" : ccPanel()}${here ? "" : backupPanel()}
     <h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     <div class="sechead"><h2 class="sec">${here ? "Cards" : "Your cards"}</h2><button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button></div>`);
   cardList({hero, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
   if (mine.length) drawColGraph(mine, h);
+  ccSync();
   if (!mine.length) for (const id of ["#count", "#grid", ".tools"]) $(id)?.classList.add("hidden");
   drawSelBar();
 }
@@ -1530,8 +1537,8 @@ function drawSelBar() {
   if (!SEL.on || CUR.kind !== "col") return;
   const n = SEL.ids.size, bar = document.createElement("div");
   bar.id = "selbar"; bar.className = "selbar";
-  bar.innerHTML = `<b>${n ? `Put ${plural(n, "card")} in…` : "Tap the cards to move or remove"}</b>${n ? `<div class="chips">${COL.data.portfolios.filter(p => p.id !== COL.pf).map(p =>
-    `<button class="chip" data-sel-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-sel-pf="+">+ New portfolio</button>${COL.pf ? `<button class="chip" data-sel-out>Take out of ${esc(portfolio(COL.pf).name)}</button>` : ""}</div>
+  bar.innerHTML = `<b>${n ? `Put ${plural(n, "card")} in…` : "Tap the cards to move or remove"}</b>${n ? `<div class="chips">${COL.data.portfolios.filter(p => p.id !== COL.pf && !(p.id === CC_PF && ccKey())).map(p =>
+    `<button class="chip" data-sel-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-sel-pf="+">+ New portfolio</button>${addTo() ? `<button class="chip" data-sel-out>Take out of ${esc(portfolio(COL.pf).name)}</button>` : ""}</div>
     <button class="btn remove" data-sel-remove>Remove ${plural(n, "card")} from your collection</button>` : ""}`;
   document.body.append(bar);
 }
@@ -1569,7 +1576,10 @@ document.addEventListener("click", e => {
   if (hit("[data-select]")) { if (SEL.on) endSelect(); else SEL.on = true; return rerender(); }
   if (hit("[data-sel-remove]")) {
     // in a portfolio, only the copies that are in it
-    const was = COL.data.cards, cards = [...SEL.ids].map(i => D.cards[i]).filter(owned), gone = new Set(cards.flatMap(copiesHere));
+    const was = COL.data.cards, all = [...SEL.ids].map(i => D.cards[i]).filter(owned);
+    // the ones from Card Counter would only come back
+    const cards = all.filter(c => copiesHere(c).some(x => !fromCC(x))), gone = new Set(cards.flatMap(copiesHere).filter(x => !fromCC(x)));
+    if (all.length && !gone.size) return toast(CC_STAYS);
     if (!gone.size || !confirm(`Remove ${plural(cards.length, "card")}${gone.size > cards.length ? ` (${gone.size} copies)` : ""} from your collection?`)) return;
     const put = list => { COL.data.cards = list; colIndex(); colPersist(); rerender(); };
     endSelect();
@@ -1587,6 +1597,125 @@ document.addEventListener("click", e => {
   }
   if (hit("[data-backup]")) return saveBackup();
   if (hit("[data-restore]")) return $("#restore").click();
+});
+
+/* ---- the dashboard's Card Counter */
+// The cards you have to sell, in collection.json in the private PokeSniper repo:
+// {"cards": [{"key", "copies": [what each cost, or null]}]}. Linked, they're in
+// the collection here too, in a portfolio of their own, and one that's taken out
+// there (sold) comes out here. It only goes this way: Cardex never changes Card
+// Counter. It's read with a GitHub key that stays on this phone and isn't in a
+// backup, or with the dashboard's sign-in if that's in the same browser.
+const CC_PF = "cardcounter", CC_REPO = "giraffeo182/PokeSniper", CC = {busy: false, err: "", last: 0, form: false};
+const CC_STAYS = "That's from Card Counter. Take it out there and it comes out here.";
+function dashKey() { try { const t = JSON.parse(localStorage.getItem("ps_token") || "null"); return /^gh|^github_pat_/.test(t) ? t : ""; } catch { return ""; } }
+function ccKey() { const k = store.get("ccKey", ""); return k === "dashboard" ? dashKey() : k; }
+const fromCC = x => x.pf.includes(CC_PF) && !!ccKey();
+async function ccRead(key) {
+  let r;
+  try {
+    r = await fetch(`https://api.github.com/repos/${CC_REPO}/contents/collection.json`, {cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout?.(20e3),
+      headers: {Authorization: `Bearer ${key}`, Accept: "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28"}});
+  } catch { throw new Error("Couldn't reach GitHub. Check your connection."); }
+  if (r.status === 401) throw new Error("GitHub didn't accept the key. It may have expired: make a new one.");
+  if (r.status === 403 || r.status === 404) throw new Error("That key can't read PokeSniper. It needs that repository, with Contents: Read-only.");
+  if (!r.ok) throw new Error(`GitHub isn't answering right now (${r.status}).`);
+  const doc = await r.json().catch(() => null);
+  if (!Array.isArray(doc?.cards) || !doc.cards.every(e => e && typeof e.key === "string")) throw new Error("Card Counter's list couldn't be read, so nothing was changed.");
+  return doc.cards;
+}
+// makes the portfolio the same as Card Counter. A copy keeps what you set for it
+// here (condition, version, grade, other portfolios); what it cost says which one
+// it is, so when one's sold it's that one that goes. -> how many came and went
+function ccApply(list) {
+  const first = !portfolio(CC_PF), want = new Map(), names = {in: [], out: []};
+  for (const e of list) want.set(e.key, [...(want.get(e.key) || []), ...(e.qty === 0 ? [] : readEntry(e).copies.map(x => x.paid))]);
+  if (first) { store.set("col.beforeCC", COL.data); COL.data.portfolios.push({id: CC_PF, name: "Card Counter"}); }
+  let changed = first;
+  const match = (key, was) => {
+    const need = [...(want.get(key) || [])], mine = was.filter(x => x.pf.includes(CC_PF)), got = new Map();
+    // the first time, a card you'd already put in yourself is taken to be that one
+    const pool = first ? was.filter(x => !x.gr) : mine;
+    const take = same => { for (let i = 0; i < need.length; i++) { const x = pool.find(y => !got.has(y) && same(y, need[i])); if (x) got.set(x, need.splice(i--, 1)[0]); } };
+    take((x, paid) => paid != null && x.paid === paid);
+    take(() => true);
+    const out = [];
+    for (const x of was) {
+      if (!got.has(x)) { if (mine.includes(x)) { names.out.push(key); changed = true; } else out.push(x); continue; }
+      const paid = got.get(x) ?? x.paid;
+      if (paid !== x.paid || !x.pf.includes(CC_PF)) { changed = true; out.push({...x, paid, pf: [...new Set([...x.pf, CC_PF])]}); } else out.push(x);
+    }
+    for (const paid of need) { names.in.push(key); changed = true; out.push({paid, cond: "NM", fin: "", pf: [CC_PF]}); }
+    return out;
+  };
+  const had = new Set(COL.data.cards.map(e => e.key));
+  const cards = COL.data.cards.map(e => ({...e, copies: match(e.key, e.copies)})).filter(e => e.copies.length);
+  const fresh = [...want.keys()].filter(k => !had.has(k)).map(key => ({key, copies: match(key, [])})).filter(e => e.copies.length);
+  if (changed) { COL.data.cards = [...fresh, ...cards]; colIndex(); colPersist(); }
+  return {changed, names};
+}
+const ccSaid = ({names}) => {
+  const say = (keys, verb) => keys.length ? [`${verb} ${keys.length === 1 ? D?.byKey.get(keys[0])?.name || "1 card" : plural(keys.length, "card")}`] : [];
+  return [...say(names.in, "added"), ...say(names.out, "took out")].join(", ");
+};
+async function ccSync(asked) {
+  const key = ccKey();
+  if (!key || CC.busy || (!asked && (Date.now() - CC.last < 2 * 60e3 || !navigator.onLine))) return;
+  CC.busy = true; CC.last = Date.now(); drawCC();
+  try {
+    const list = await ccRead(key);
+    if (ccKey() !== key) return;                       // unlinked meanwhile
+    const got = ccApply(list), said = ccSaid(got);
+    CC.err = ""; store.set("ccAt", Date.now());
+    if (got.changed) colChanged();
+    if (said) toast(`Card Counter: ${said}`); else if (asked) toast("Card Counter: nothing new");
+  } catch (e) { CC.err = e.message; if (asked) toast(e.message); }
+  finally { CC.busy = false; drawCC(); }
+}
+async function ccLink(key, keep) {
+  CC.busy = true; CC.err = ""; drawCC();
+  try {
+    const list = await ccRead(key);
+    store.set("ccKey", keep); CC.form = false; CC.last = Date.now();
+    const said = ccSaid(ccApply(list));
+    store.set("ccAt", Date.now());
+    toast(`Card Counter is linked${said ? `: ${said}` : ""}`);
+  } catch (e) { CC.err = e.message; }
+  CC.busy = false;
+  if (CUR.kind === "col") { if (CC.err) drawCC(); else rerender(); }
+}
+const CC_NEW = `https://github.com/settings/personal-access-tokens/new?name=Cardex&description=Cardex+reads+Card+Counter&target_name=${CC_REPO.split("/")[0]}&expires_in=366&contents=read`;
+const ccPanel = () => `<div class="panel" id="ccpanel">${ccPanelIn()}</div>`;
+function ccPanelIn() {
+  const err = CC.err ? `<div class="err">${esc(CC.err)}</div>` : "", at = store.get("ccAt", null), dash = !!dashKey();
+  if (ccKey()) return `<div><b>Card Counter</b></div><div class="muted">${CC.busy ? "Checking Card Counter…" : `Linked${at ? `, checked ${esc(priceAt(at))}` : ""}. Cards you add or take out there change here when you open Cardex.`}</div>${err}
+    <div class="links"><button class="btn" data-cc-now ${CC.busy ? "disabled" : ""}>Check now</button><button class="btn" data-cc-off>Unlink</button></div>`;
+  return `<div><b>Card Counter</b></div><div class="muted">Put the cards in the PokeSniper dashboard's Card Counter in here, in a portfolio of their own. When you sell one and take it out there, it comes out here too.</div>${err}
+    ${!CC.form ? `<div class="links"><button class="btn" data-cc-form>Link Card Counter</button></div>` : `${dash ? `<div class="links"><button class="btn primary" data-cc-dash ${CC.busy ? "disabled" : ""}>Use the dashboard's sign-in</button></div><div class="note">Or use a key that can only read:</div>` : ""}
+    <div class="form"><div class="note">1. Open <a href="${CC_NEW}" target="_blank" rel="noopener">GitHub's new key page ↗</a>, signed in as ${CC_REPO.split("/")[0]}. It lasts a year.<br>2. Under Repository access, pick <b>Only select repositories</b>, then <b>PokeSniper</b>.<br>3. Under Permissions, make sure <b>Contents</b> is there and says <b>Read-only</b>.<br>4. Generate it, copy it and paste it here. It stays on this phone.</div>
+    <div class="copyrow"><input data-cc-key type="password" placeholder="github_pat_…" aria-label="GitHub key" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn" data-cc-save ${CC.busy ? "disabled" : ""}>${CC.busy ? "Checking…" : "Link"}</button></div></div>`}`;
+}
+function drawCC() {
+  const el = $("#ccpanel"), typed = el?.querySelector("[data-cc-key]")?.value;
+  if (!el) return;
+  el.innerHTML = ccPanelIn();
+  const box = el.querySelector("[data-cc-key]");
+  if (box && typed) box.value = typed;
+}
+document.addEventListener("click", e => {
+  const hit = s => e.target.closest(s);
+  if (hit("[data-cc-form]")) { CC.form = true; drawCC(); return; }
+  if (hit("[data-cc-now]")) return ccSync(true);
+  if (hit("[data-cc-dash]")) return ccLink(dashKey(), "dashboard");
+  if (hit("[data-cc-save]")) {
+    const key = $("#ccpanel [data-cc-key]").value.trim();
+    if (!/^(github_pat_|gh[a-z]_)\w{20,}$/.test(key)) return toast("That doesn't look like a GitHub key. Copy all of it: it starts with github_pat_.");
+    return ccLink(key, key);
+  }
+  if (hit("[data-cc-off]") && confirm("Unlink Card Counter? Its key comes off this phone. The cards and the portfolio stay, but won't change with Card Counter any more.")) {
+    try { localStorage.removeItem("cardex.ccKey"); localStorage.removeItem("cardex.ccAt"); } catch {}
+    CC.err = ""; CC.form = false; rerender();
+  }
 });
 
 /* ---- a copy of the collection to keep somewhere else */
@@ -1620,6 +1749,7 @@ document.addEventListener("change", async e => {
     colIndex(); colPersist(); applyMyPrices();
     openPortfolio(null);
     toast(`Restored ${plural(next.cards.length, "card")}`);
+    ccSync(true);
   } catch (x) { toast(`Couldn't restore that file: ${x.message}`); }
   finally { e.target.value = ""; }
 });
@@ -1627,7 +1757,7 @@ document.addEventListener("change", async e => {
 /* ---- in a card's close-up */
 function ownBox(c) {
   const e = owned(c);
-  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add ${sheetGr ? `${esc(gradeName(sheetGr))} ` : sheetCond !== "NM" ? `${condName(sheetCond)} ` : ""}to collection${COL.pf ? ` · ${esc(portfolio(COL.pf).name)}` : ""}</button>`;
+  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add ${sheetGr ? `${esc(gradeName(sheetGr))} ` : sheetCond !== "NM" ? `${condName(sheetCond)} ` : ""}to collection${addTo() ? ` · ${esc(portfolio(addTo()).name)}` : ""}</button>`;
   const many = e.copies.length > 1;
   const pick = (attr, i, all, on, none) => `<select ${attr}="${i}">${none ? `<option value="">${none}</option>` : ""}${all.map(g => `<option value="${g}" ${g === on ? "selected" : ""}>${g}</option>`).join("")}</select>`;
   const slab = (x, i) => `<div class="copyrow"><label class="paid"><span>Graded by</span>${pick("data-gr-co", i, Object.keys(GRADES), x.gr.co)}</label>
@@ -1635,7 +1765,7 @@ function ownBox(c) {
         <div class="copyrow"><label class="paid"><span>Cert number</span><span class="field"><input data-gr-cert="${i}" inputmode="${x.gr.co === "PSA" ? "numeric" : "text"}" autocomplete="off" autocapitalize="off" placeholder="Optional" value="${esc(x.gr.cert)}"></span></label>
           <label class="paid"><span>Your own value</span><span class="field">$<input data-gr-val="${i}" inputmode="decimal" placeholder="Optional" value="${x.gr.val ? x.gr.val.toFixed(2) : ""}"></span></label></div>
         <div class="note" data-slab-note="${i}">${slabNote(c, x)}</div>`;
-  const pfs = (x, i) => `<div class="chips small pfpick">${COL.data.portfolios.map(p => `<button class="chip opt ${x.pf.includes(p.id) ? "on" : ""}" data-copy-pf="${i}" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-copy-pf="${i}" data-id="+">+ Portfolio</button></div>`;
+  const pfs = (x, i) => `${fromCC(x) ? `<div class="note">From Card Counter, which also keeps what you paid. When you take it out there, it comes out of here.</div>` : ""}<div class="chips small pfpick">${COL.data.portfolios.filter(p => !(p.id === CC_PF && ccKey())).map(p => `<button class="chip opt ${x.pf.includes(p.id) ? "on" : ""}" data-copy-pf="${i}" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-copy-pf="${i}" data-id="+">+ Portfolio</button></div>`;
   return `<div class="ownbox">
       <div class="ownrow"><div class="qty"><button id="own-minus" aria-label="One fewer">−</button><b>${e.copies.length}</b><button id="own-plus" aria-label="One more">+</button></div>
         <span class="muted">${sheetGr || e.copies.some(x => !x.gr && x.cond === sheetCond) ? "In your collection" : `+ adds ${sheetCond}`}</span><button class="btn remove" id="own-remove">${many ? "Remove all" : "Remove"}</button></div>
@@ -2660,12 +2790,14 @@ sheet.addEventListener("click", e => {
   }
   if (e.target.closest("#own-remove")) {
     const was = have.copies;
+    if (was.some(fromCC)) return toast(CC_STAYS);
     setOwned(c, []);
     return toast(`Removed ${c.name}${was.length > 1 ? `, all ${was.length} copies` : ""}`, () => setOwned(c, was));
   }
   const x = e.target.closest("[data-copy-del]");
   if (x || e.target.closest("#own-minus")) {
-    const was = have.copies, i = x ? +x.dataset.copyDel : was.length - 1, gone = was[i];
+    const was = have.copies, i = x ? +x.dataset.copyDel : was.findLastIndex(y => !fromCC(y)), gone = was[i];
+    if (!gone || fromCC(gone)) return toast(CC_STAYS);
     setOwned(c, was.filter((_, j) => j !== i));
     toast(was.length === 1 ? `Removed ${c.name}` : `Removed copy ${i + 1}${gone.paid != null ? ` (${money(gone.paid)})` : ""}`, () => setOwned(c, was));
     return;
