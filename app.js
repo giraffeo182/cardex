@@ -2116,8 +2116,9 @@ function sawFinish(c, got, asked) {
 
 /* ---- the camera */
 // An iPhone asks for the camera again each time it's started, and forgets the
-// OK whenever the address changes (WebKit bug 215884). So there it's started
-// once and only paused between scans; it's let go after a while unused.
+// OK whenever the address changes (WebKit bug 215884). So there it's only paused
+// while the Scan page waits, and let go after a while. Anywhere else it's off:
+// nobody wants to be on camera there, even if it means being asked again.
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const CAM_IDLE = 10 * 60e3;
 const live = () => CAM.stream?.getVideoTracks()[0]?.readyState === "live";
@@ -2130,7 +2131,7 @@ function endCamera() {
 function stopCamera() {
   CAM.run++;
   if (!CAM.stream) return;
-  if (!IOS) return endCamera();
+  if (!IOS || CUR.kind !== "scan") return endCamera();
   CAM.video.pause();
   for (const t of CAM.stream.getTracks()) t.enabled = false;
   clearTimeout(CAM.idle);
@@ -2158,6 +2159,7 @@ async function openingCamera() {
     if (await moving(video, 2500)) return video;
   }
   endCamera();
+  if (CUR.kind !== "scan") return video;             // left while it was waking up
   // as sharp as it goes: an old card's number is only a few dots high at 1920 wide
   const ask = (width, height) => navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: "environment", width: {ideal: width}, height: {ideal: height}}});
   CAM.stream = await ask(3840, 2160).catch(e => { if (e.name === "NotAllowedError") throw e; return ask(1920, 1080); });

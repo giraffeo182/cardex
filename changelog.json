@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.30.1",
+      "date": "2026-12-24",
+      "title": "The camera goes off when you leave Scan",
+      "notes": [
+        "On an iPhone, leaving the Scan page turns the camera off right away. It used to stay ready for 10 minutes. The iPhone may ask to use the camera again when you come back."
+      ]
+    },
+    {
       "version": "2.30.0",
       "date": "2026-12-24",
       "title": "e-Reader cards, and a tidier Search page",
