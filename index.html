@@ -253,6 +253,9 @@ table.conds { width: 100%; border-collapse: collapse; margin-top: 16px; font-siz
 .up { color: var(--price); } .down { color: var(--danger); } .err { color: var(--danger) !important; }
 .panel { margin: 12px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; font-size: 13.5px; display: grid; gap: 4px; }
 .panel .links { margin-top: 8px; }
+.golink { display: flex; align-items: center; justify-content: space-between; }
+.golink > span { display: grid; gap: 2px; }
+.golink svg { width: 20px; height: 20px; flex: none; color: var(--faint); }
 .panel summary { cursor: pointer; margin-top: 8px; color: var(--muted); }
 .panel details.solo summary { display: none; }
 .pricebar .prow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -305,6 +308,7 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .seg button.on { background: var(--accent); color: var(--accent-ink); }
 .seg button.on span { color: inherit; opacity: .7; }
 .seg button:disabled { opacity: .4; }
+@media (max-width: 420px) { .seg { gap: 0; } .seg button { padding: 7px 4px; font-size: 12px; } .seg button span { margin-left: 3px; font-size: 11px; } }
 .seg + .note { margin-top: 6px; }
 .monrow.tight { margin-top: 6px; }
 

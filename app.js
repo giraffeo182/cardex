@@ -65,6 +65,7 @@ const rank = r => { const i = RANK.indexOf(r); return i < 0 ? 50 : i; };
 const SORTS = {
   set: [["num", "Number"], ["pd", "Price: high to low"], ["pa", "Price: low to high"], ["name", "Name"]],
   mon: [["new", "Newest first"], ["num", "Oldest first"], ["pd", "Price: high to low"], ["pa", "Price: low to high"]],
+  only: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["name", "Name"]],
   search: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["name", "Name"]],
   col: [["vd", "Value: high to low"], ["add", "Recently added"], ["pd", "Price: high to low"], ["set", "Set"], ["name", "Name"]],
 };
@@ -244,7 +245,7 @@ let forward = false, sheetPushed = false;
 function parseHash() {
   const [path, qs] = (location.hash.slice(1) || "/sets").split("?");
   const parts = path.split("/").filter(Boolean);
-  const kind = ["sets", "set", "dex", "mon", "scan", "search", "col", "about"].includes(parts[0]) ? parts[0] : "sets";
+  const kind = ["sets", "set", "dex", "mon", "scan", "search", "col", "about", "only"].includes(parts[0]) ? parts[0] : "sets";
   return {path: "/" + (parts.length ? parts.join("/") : "sets"), kind, arg: parts[1] ? decodeURIComponent(parts[1]) : null, sub: parts[2] || "",
           card: new URLSearchParams(qs || "").get("c")};
 }
@@ -277,9 +278,9 @@ function draw(r) {
   CUR.progress = null; CUR.tile = null; CUR.ver = null; main.onclick = null;
   clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1;
   if (CUR.io) CUR.io.disconnect();
-  const tab = {set: "sets", mon: "dex"}[r.kind] || r.kind;
+  const tab = {set: "sets", only: "sets", mon: "dex"}[r.kind] || r.kind;
   for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === tab);
-  $("#back").classList.toggle("hidden", !["set", "mon", "about"].includes(r.kind));
+  $("#back").classList.toggle("hidden", !["set", "mon", "about", "only"].includes(r.kind));
   $("#info").classList.toggle("hidden", r.kind === "about");
   if (r.kind !== "col") endSelect();
   if (r.kind !== "scan") stopCamera();
@@ -287,6 +288,7 @@ function draw(r) {
   if (r.kind === "set") viewSet(r.arg);
   else if (r.kind === "about") viewAbout();
   else if (r.kind === "mon") viewMon(+r.arg, r.sub);
+  else if (r.kind === "only") viewOnly();
   else if (r.kind === "scan") viewScan();
   else if (r.kind === "dex") viewDex();
   else if (r.kind === "search") viewSearch();
@@ -324,14 +326,17 @@ function viewSets() {
   const n = D.cards.length, at = D.raw.prices || D.raw.catalog;
   setTitle("Cardex", `${n.toLocaleString()} cards · ${D.sets.length} sets${at ? " · prices " + day(at) : ""}`);
   const f = CUR.f = MEM.get(CUR.path)?.f || {q: ""};
-  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}</div></div>${priceBar()}<div id="sets"></div>`;
+  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}</div></div>${priceBar()}<div id="onlylink"></div><div id="sets"></div>`;
   const list = $("#sets");
   const tile = s => `<a class="stile" href="#/set/${esc(s.slug)}">
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
       <div class="sname">${esc(s.name)}</div>
       <div class="sfoot"><span>${esc(day(s.date))}</span><span>${s.count.toLocaleString()}${s.code ? " · " + esc(s.code) : ""}</span></div></a>`;
+  const only = D.cards.filter(c => c.only).length;
   const fill = () => {
     const words = fold(f.q).split(/\s+/).filter(Boolean);
+    $("#onlylink").innerHTML = only && words.every(w => fold("Language exclusives Japanese Chinese Korean only in other languages").includes(w))
+      ? `<a class="panel golink" href="#/only"><span><b>Language exclusives</b><span class="muted">${only.toLocaleString()} cards never printed in English</span></span>${ICON.next}</a>` : "";
     const ok = s => words.every(w => fold(`${s.name} ${s.code || ""} ${s.era}`).includes(w));
     // sets with a logo by era, then the rest (promos, kits, reprint groups)
     const japan = D.sets.filter(s => s.jp && !s.ww && ok(s)), world = new Map(), years = new Map();
@@ -423,6 +428,11 @@ function viewSet(slug) {
     base: list, isRep: c => reps.has(c), kind: "set", placeholder: `Search ${s.name}`, showSet: c => reps.has(c), progress: true,
   });
 }
+// every card that was never printed in English, whatever the language
+function viewOnly() {
+  setTitle("Language exclusives", "Never printed in English");
+  cardList({base: D.cards.filter(c => c.only), kind: "only", placeholder: "Search language exclusives", showSet: () => true, langs: true, progress: true});
+}
 // one of every card in the set: the ones the Variants, Reprints and Not legal
 // buttons let in
 let setLine = null;
@@ -510,7 +520,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   main.innerHTML = `${hero}<div class="tools">
       <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${sorts.map(([v, t]) =>
         `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-      <div class="chips small hidden" id="read"></div><div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
+      <div class="chips small hidden" id="read"></div><div class="chips hidden" id="langs"></div><div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
     <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>`;
   const rep = isRep || (c => c.of >= 0);
   let tog = [];
@@ -550,14 +560,15 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     if (kind === "set") drawSetGraph(tog);
     // which language, among the ones that aren't in English
     const spoken = new Map();
-    if (langs) for (const c of list) spoken.set(langOf(c), (spoken.get(langOf(c)) || 0) + 1);
+    if (langs) for (const c of list) for (const l of langsOf(c)) spoken.set(l, (spoken.get(l) || 0) + 1);
     if (!spoken.has(f.lang)) f.lang = "";
-    const langChips = spoken.size > 1 ? [...spoken].sort((a, b) => b[1] - a[1]).map(([l, n]) =>
+    $("#langs").innerHTML = spoken.size > 1 ? `<button class="chip ${f.lang ? "" : "on"}" data-lang="">All<span class="n">${list.length.toLocaleString()}</span></button>` + [...spoken].sort((a, b) => b[1] - a[1]).map(([l, n]) =>
       `<button class="chip ${f.lang === l ? "on" : ""}" data-lang="${esc(l)}">${esc(l)}<span class="n">${n.toLocaleString()}</span></button>`).join("") : "";
-    if (f.lang) list = tog = list.filter(c => langOf(c) === f.lang);
+    $("#langs").classList.toggle("hidden", spoken.size < 2);
+    if (f.lang) list = tog = list.filter(c => langsOf(c).includes(f.lang));
     const ownChips = progress && tog.length ? [["have", "Have"], ["need", "Need"]].map(([k, t]) =>
       `<button class="chip ${f.own === k ? "on" : ""}" data-ownf="${k}">${t}<span class="n"></span></button>`).join("") : "";
-    $("#opts").innerHTML = langChips + ownChips + opts.map(([k, t, n]) => `<button class="chip opt ${OPT[k] ? "on" : ""}" data-opt="${k}">${t}<span class="n">${n.toLocaleString()}</span></button>`).join("");
+    $("#opts").innerHTML = ownChips + opts.map(([k, t, n]) => `<button class="chip opt ${OPT[k] ? "on" : ""}" data-opt="${k}">${t}<span class="n">${n.toLocaleString()}</span></button>`).join("");
     $("#opts").classList.toggle("hidden", !$("#opts").innerHTML);
     let hid = "";
     if (found) {
@@ -636,9 +647,13 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     else f.rar = f.rar.includes(r) ? f.rar.filter(x => x !== r) : [...f.rar, r];
     update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop()));
   };
-  $("#opts").onclick = e => {
+  $("#langs").onclick = e => {
     const l = e.target.closest("[data-lang]");
-    if (l) { f.lang = f.lang === l.dataset.lang ? "" : l.dataset.lang; update(); return; }
+    if (!l) return;
+    f.lang = f.lang === l.dataset.lang ? "" : l.dataset.lang;
+    update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop()));
+  };
+  $("#opts").onclick = e => {
     const o = e.target.closest("[data-ownf]");
     if (o) { f.own = f.own === o.dataset.ownf ? "" : o.dataset.ownf; update(); return; }
     const b = e.target.closest("[data-opt]");
@@ -712,7 +727,7 @@ function stampOn(c, fin) {
 const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight + ($("#setgraph")?.offsetHeight || 0) : 0; };
 // on the Collection page the price is what your copies are worth, each in its
 // condition; ~ marks a price that isn't TCGplayer's market one
-const langOf = c => c.set.ww || "Japanese";
+const langsOf = c => c.x?.l || ["Japanese"];
 // cond: the condition picked on the Scan page, what + adds it as
 function tile(c, sub, fin, gr, cond = "NM") {
   const mine = copiesHere(c), q = mine.length, col = CUR.kind === "col" && q;

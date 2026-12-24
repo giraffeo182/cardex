@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.21.0",
+      "date": "2026-12-23",
+      "title": "A page for language exclusives",
+      "notes": [
+        "Every card that was never printed in English is on one page now: tap Language exclusives at the top of Sets.",
+        "Pick a language, search, filter by rarity, sort by price, and see how many of them you have.",
+        "The \"Not in English\" tab on a Pokémon's page isn't cut off any more when the numbers are long."
+      ]
+    },
+    {
       "version": "2.20.0",
       "date": "2026-12-23",
       "title": "Language exclusives in the search",
