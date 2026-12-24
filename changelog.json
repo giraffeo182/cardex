@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.32.1",
+      "date": "2026-12-24",
+      "title": "Delta Reign has its logo",
+      "notes": [
+        "Delta Reign shows its logo in the list of sets and on its own page.",
+        "New sets get their logo sooner: when the usual place doesn't have one yet, it comes from a second one."
+      ]
+    },
+    {
       "version": "2.32.0",
       "date": "2026-12-24",
       "title": "Sold cards' photos on your phone",
