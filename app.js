@@ -210,10 +210,11 @@ document.addEventListener("visibilitychange", () => {
 
 // prices by condition, one small file per set, fetched when a card is opened
 const COND = new Map();
+COND.of = new Map();                         // card id -> what its set's file says of it, once loaded
 // A file of the card data: a fresh one, or the saved one when there's no signal,
 // or one so weak that the fresh one takes longer than this (it's still saved if
 // it comes). null when there isn't one.
-const PATIENCE = 4e3, NO_PATIENCE = 20e3;
+const PATIENCE = 4e3, NO_PATIENCE = 20e3, SCANNING = 1e3;       // (somebody at a card show is waiting for a scan)
 async function dataFile(url, wait = PATIENCE, onSaved) {
   const cache = await openCache(), saved = cache && await cache.match(url).catch(() => null);
   let t;
@@ -231,14 +232,14 @@ async function dataFile(url, wait = PATIENCE, onSaved) {
   finally { clearTimeout(t); }
 }
 function forgetConds() {
-  COND.clear(); CV.clear(); HIST.clear();
+  COND.clear(); COND.of.clear(); CV.clear(); HIST.clear();
   const c = sheetCard;
   if (c) condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
 }
-function setFile(kept, folder, slug) {
+function setFile(kept, folder, slug, wait) {
   if (!kept.has(slug)) kept.set(slug, (async () => {
     try {
-      const buf = await dataFile(DATA + `${folder}/${slug}.json`);
+      const buf = await dataFile(DATA + `${folder}/${slug}.json`, wait);
       return buf ? JSON.parse(new TextDecoder().decode(buf)) : {};
     } catch {
       kept.delete(slug);
@@ -247,9 +248,9 @@ function setFile(kept, folder, slug) {
   })());
   return kept.get(slug);
 }
-function condFor(c) {
+function condFor(c, wait) {
   if (c.x) return Promise.resolve({});       // not on TCGplayer
-  return setFile(COND, "cond", c.set.slug).then(m => { if (m) CV.set(c.id, m[c.id]?.v || {}); return m && (m[c.id] || {}); });
+  return setFile(COND, "cond", c.set.slug, wait).then(m => { if (m) { CV.set(c.id, m[c.id]?.v || {}); COND.of.set(c.id, m[c.id] || {}); } return m && (m[c.id] || {}); });
 }
 
 /* ================================================================ routing */
@@ -2499,14 +2500,19 @@ function drawHits(fetch) {
   const box = $("#hits"), v = CAM.view;
   if (!box) return;
   $("#addas").classList.toggle("off", !!v?.gr);      // a slab's grade says it
-  const all = !v ? [] : v.cards.map(({id, f}) => { const c = D.byId.get(id); return tile(c, c.v || (f ? FIN[f][1] : c.set.name), f, v.gr, CAM.cond).replace("data-i=", "data-hit="); });
+  const all = !v ? [] : v.cards.map(({id, f}) => { const c = D.byId.get(id); return tile(c, c.v || (f ? FIN[f][1] : c.set.name), f, v.gr, CAM.cond).replace("data-i=", "data-hit=").replace(/<\/button>$/, `<div class="ask"></div></button>`); });
   if (v?.more) all.push(`<button class="alike" data-alike="${esc(v.name)}">Not it? Show ${v.more} look-alike${v.more > 1 ? "s" : ""}</button>`);
   // the ones that are the same stay as they are, so their pictures don't blink
   const old = new Map([...box.children].map(el => [el.made, el]));
   const next = all.map(html => { let el = old.get(html); if (!el) { const t = document.createElement("template"); t.innerHTML = html; el = t.content.firstElementChild; el.made = html; } return el; });
   if (next.length !== box.children.length || next.some((el, n) => el !== box.children[n])) box.replaceChildren(...next);
-  const need = fetch && v && CAM.cond !== "NM" && !v.gr ? v.cards.map(x => D.byId.get(x.id)).filter(c => !CV.has(c.id)) : [];
-  if (need.length) Promise.all(need.map(condFor)).then(() => drawHits());
+  // the lowest listing, put in afterwards for the same reason
+  if (v && !v.gr) for (const el of box.querySelectorAll("[data-hit]")) {
+    const c = D.cards[+el.dataset.hit], x = c.k === 3 ? null : askOf(c, CAM.cond, v.cards.find(x => x.id === c.id)?.f), said = x ? `<span>Listed</span><b>${money(x.p)}</b>` : "";
+    if (el.asks !== said) el.lastElementChild.innerHTML = el.asks = said;
+  }
+  const need = fetch && v && !v.gr ? v.cards.map(x => D.byId.get(x.id)).filter(c => !c.x && !COND.of.has(c.id)) : [];
+  for (const c of need) condFor(c, SCANNING).then(m => { if (m && CAM.view?.cards.some(x => x.id === c.id)) drawHits(); });
 }
 const again = `<button class="btn" data-cam>Scan another</button>`;
 // the shutter: keep what's in the frame now and give the best guesses for it
@@ -2682,11 +2688,11 @@ function priceBox(c) {
 }
 // the cheapest copy for sale of the version and condition picked: {p, ship, n: how
 // many there are, when that's known, near: it's for Lightly Played or better}
-function askOf(c) {
-  const d = COND.done?.get(c.id), kind = sheetKind(c), l = d?.l?.[kind]?.[sheetCond];
+function askOf(c, cond = sheetCond, fin = sheetFin) {
+  const d = COND.of.get(c.id), kind = kindOf(c, fin), l = d?.l?.[kind]?.[cond];
   if (l) return {p: l[0], ship: l[1], n: l[2]};
   const a = d?.a?.[Object.keys(FIN).find(k => FIN[k][0] === kind)];
-  return a?.[0] && /NM|LP/.test(sheetCond) && !(d.l && noneFor(d)) ? {p: a[0], near: true} : null;
+  return a?.[0] && /NM|LP/.test(cond) && !(d.l && noneFor(d, cond)) ? {p: a[0], near: true} : null;
 }
 // TCGplayer's own page has this one in big print, not the market price, so it's
 // what people at card shows tend to quote
@@ -2699,7 +2705,6 @@ function askLine(c, market) {
 }
 const myPriceBox = c => `<label class="paid myprice"><span>Your own price for it</span><span class="field">$<input id="myprice" inputmode="decimal" placeholder="0.00" value="${COL.data.prices[c.key]?.toFixed(2) || ""}"></span></label>`;
 function showConds(c, p) {
-  (COND.done ??= new Map()).set(c.id, p);
   $("#sales").innerHTML = salesBox(c, p);
   if ($("#tcg")) $("#tcg").href = tcgUrl(c);
   $("#conds").innerHTML = condTable(c, p);
@@ -2713,14 +2718,15 @@ function tcgUrl(c) {
   if (kind) { q.set("Printing", kind); q.set("Condition", CONDS.find(([k]) => k === sheetCond)[1]); }
   return `https://www.tcgplayer.com/product/${c.id}?${q}`;
 }
-const sheetKind = c => sheetFin ? FIN[sheetFin][0] : mainPrinting(c, CV.get(c.id)) || (c.fin ? FIN[c.fin[0][0]][0] : null);
+const kindOf = (c, fin) => finOf(c, fin) ? FIN[fin][0] : mainPrinting(c, CV.get(c.id)) || (c.fin ? FIN[c.fin[0][0]][0] : null);
+const sheetKind = c => kindOf(c, sheetFin);
 // what's changed by picking another version or condition
 const drawnNote = c => c.pic ? `There's no picture of this one. This is the ${c.pic.set.jp ? "regular" : "English"} one.` : stampOff(c, sheetFin) ? "The picture was of a 1st Edition, so Cardex took the stamp off." : stampOn(c, sheetFin) ? "There's no picture of the stamped one, so Cardex drew the stamp on." : "";
 function drawPicked(c) {
   $("#stamp").innerHTML = stampOn(c, sheetFin);
   $("#drawn").innerHTML = drawnNote(c);
   $("#price").innerHTML = priceBox(c);
-  $("#sales").innerHTML = salesBox(c, COND.done?.get(c.id));
+  $("#sales").innerHTML = salesBox(c, COND.of.get(c.id));
   drawCardGraph(c);
   if ($("#tcg")) $("#tcg").href = tcgUrl(c);
 }
@@ -2779,7 +2785,7 @@ function madeBox(p, kind, name, shown) {
 }
 // the runs look at a card's 50 cheapest listings, and its Near Mint ones: whether
 // none in the condition picked means there are none
-const noneFor = p => p.n <= 50 || sheetCond === "NM";
+const noneFor = (p, cond = sheetCond) => p.n <= 50 || cond === "NM";
 // what sellers are asking for this version, in each condition
 function asksBox(p, kind, name) {
   const at = p.l?.[kind], l = at?.[sheetCond], most = p.v?.[kind]?.[sheetCond]?.[7];
