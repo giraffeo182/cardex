@@ -56,7 +56,8 @@ function load(buf) {
 // by its product (uint32), kind and 140 numbers. Kinds: 0, how it looks in photos,
 // when that isn't much like its picture; and BREAK cards and LEGEND halves, which
 // are sideways: 1 the right way up, 2 with its top on the left, 3 on the right.
-// Those are instead of its row in scan2.bin. The 1s come last.
+// Those are instead of its row in scan2.bin. The 1s come last. A card that's 0
+// is the back of one.
 const FLAT = 1;
 function loadMore(buf) {
   const view = new DataView(buf);
@@ -274,10 +275,11 @@ function look(rgba, w, h, boxes) {
     if (top > most) { most = top; at = q; }
   }
   const best = [...score].sort((a, b) => b[1] - a[1]), seen = new Set();
+  if (!ids[best[0][0]]) return at = null, sideways = 0, [];             // a back
   // the corners from the card's own top left on, however it's held
   sideways = kind[best[0][0]];
   if (sideways > FLAT) at = sideways === 2 ? [at[3], at[0], at[1], at[2]] : [at[1], at[2], at[3], at[0]];
-  return best.filter(([i]) => !seen.has(ids[i]) && seen.add(ids[i])).slice(0, 40).map(([i, s]) => [ids[i], likeness(s)]);
+  return best.filter(([i]) => ids[i] && !seen.has(ids[i]) && seen.add(ids[i])).slice(0, 40).map(([i, s]) => [ids[i], likeness(s)]);
 }
 
 /* ---- which of the ones that look alike */
@@ -624,22 +626,38 @@ function loadNets(buf) {
 }
 // x: {c, w, h, v: channel after channel}. A layer looks at k x k and moves by s;
 // kw, sw and pw are for ones that go another way across, and p for no edge
+// (written out for the usual 3 x 3 and rows of 5: a phone has a few of these to do
+// for every look)
 function conv(x, l) {
-  const {k, s, kw = k, sw = s, p: pad = k >> 1, pw = kw >> 1} = l;
-  const w = Math.floor((x.w + 2 * pw - kw) / sw) + 1, h = Math.floor((x.h + 2 * pad - k) / s) + 1, out = new Float32Array(l.o * w * h);
+  const {k, s, kw = k, sw = s, p: pad = k >> 1, pw = kw >> 1} = l, W = x.w + 2 * pw, H = x.h + 2 * pad;
+  const w = Math.floor((W - kw) / sw) + 1, h = Math.floor((H - k) / s) + 1, n = w * h, out = new Float32Array(l.o * n), f = l.w;
+  let v = x.v;
+  if (pw || pad) {
+    v = new Float32Array(x.c * W * H);
+    for (let c = 0, from = 0; c < x.c; c++) for (let y = 0; y < x.h; y++, from += x.w) v.set(x.v.subarray(from, from + x.w), (c * H + y + pad) * W + pw);
+  }
   for (let o = 0, wi = 0; o < l.o; o++) {
-    const to = o * w * h;
-    for (let c = 0; c < l.i; c++) for (let ky = 0; ky < k; ky++) for (let kx = 0; kx < kw; kx++, wi++) {
-      const f = l.w[wi];
-      if (!f) continue;
-      const dy = ky - pad, dx = kx - pw, x0 = Math.max(0, Math.ceil(-dx / sw)), x1 = Math.min(w - 1, Math.floor((x.w - 1 - dx) / sw));
-      for (let y = Math.max(0, Math.ceil(-dy / s)); y < h && y * s + dy < x.h; y++) {
-        let p = c * x.w * x.h + (y * s + dy) * x.w + x0 * sw + dx;
-        for (let q = to + y * w + x0, end = to + y * w + x1; q <= end; q++, p += sw) out[q] += f * x.v[p];
+    const to = o * n;
+    for (let c = 0; c < l.i; c++) {
+      const at = c * W * H;
+      if (k === 3 && kw === 3) {
+        const a = f[wi], b = f[wi + 1], d = f[wi + 2], e = f[wi + 3], g = f[wi + 4], i = f[wi + 5], j = f[wi + 6], m = f[wi + 7], r = f[wi + 8];
+        wi += 9;
+        for (let y = 0, q = to; y < h; y++) for (let p = at + y * s * W, t = p + W, u = t + W, end = q + w; q < end; q++, p += sw, t += sw, u += sw)
+          out[q] += a * v[p] + b * v[p + 1] + d * v[p + 2] + e * v[t] + g * v[t + 1] + i * v[t + 2] + j * v[u] + m * v[u + 1] + r * v[u + 2];
+      } else for (let ky = 0; ky < k; ky++) {
+        if (kw === 5) {
+          const a = f[wi], b = f[wi + 1], d = f[wi + 2], e = f[wi + 3], g = f[wi + 4];
+          wi += 5;
+          for (let y = 0, q = to; y < h; y++) for (let p = at + (y * s + ky) * W, end = q + w; q < end; q++, p += sw) out[q] += a * v[p] + b * v[p + 1] + d * v[p + 2] + e * v[p + 3] + g * v[p + 4];
+        } else for (let kx = 0; kx < kw; kx++) {
+          const a = f[wi++];
+          if (a) for (let y = 0, q = to; y < h; y++) for (let p = at + (y * s + ky) * W + kx, end = q + w; q < end; q++, p += sw) out[q] += a * v[p];
+        }
       }
     }
     const b = l.b[o];
-    for (let q = to; q < to + w * h; q++) { const s = out[q] + b; out[q] = l.relu && s < 0 ? 0 : s; }
+    for (let q = to; q < to + n; q++) { const z = out[q] + b; out[q] = l.relu && z < 0 ? 0 : z; }
   }
   return {c: l.o, w, h, v: out};
 }
@@ -833,6 +851,7 @@ if (typeof self !== "undefined" && typeof module === "undefined") self.onmessage
     else if (m.slab) postMessage({look: m.look, slab: readLabel(m.slab.rgba, m.slab.w, m.slab.h, m.slab.q)});
     else {
       const hits = look(m.rgba, m.w, m.h, m.boxes);
+      if (!hits.length) return postMessage({look: m.look, hits, told: [], signed: [], finish: null, at: null});
       // what the rest go by is where things are on an upright card
       if (sideways) return postMessage({look: m.look, hits, sideways, told: [], signed: [], finish: null, at: at.map(([x, y]) => [x / m.w, y / m.h])});
       postMessage({look: m.look, hits, twins: askTwins(hits, m.big, m.bw, m.bh, m.bw / m.w), told: [...tell(hits, m.big, m.bw, m.bh, m.bw / m.w).filter(([a, b]) => !twins.has(a) || twins.get(a).group !== twins.get(b)?.group)], signed: tellSigned(hits, m.big, m.bw, m.bh, m.bw / m.w), finish: finish(m.big, m.bw, m.bh, m.bw / m.w, m.finish), at: at && at.map(([x, y]) => [x / m.w, y / m.h])});

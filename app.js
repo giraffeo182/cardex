@@ -1369,6 +1369,7 @@ CAM.cond = "NM"; CAM.condFor = ""; CAM.condUsed = false;
 // as it is till then, there's a finger on it
 CAM.view = null; CAM.past = []; CAM.hold = 0;
 CAM.away = 0;                                // looks in a row that saw something else
+CAM.next = {name: "", n: 0, s: 0};           // what the looks see, whatever's on the page: how many in a row, and how alike at best
 function setCond(k, of = "") {
   CAM.cond = k; CAM.condFor = of; CAM.condUsed = false;
   if ($("#addas")) $("#addas").innerHTML = condPicks("data-as", k);
@@ -1441,8 +1442,20 @@ async function getStamps(n) {
 const LOOK = [192, 269], SHARP = 3;
 const lookCanvas = document.createElement("canvas"), sharpCanvas = document.createElement("canvas"), labelCanvas = document.createElement("canvas");
 const drawn = (cv, w, h) => { cv.width = w; cv.height = h; const c = cv.getContext("2d", {willReadFrequently: true}); c.imageSmoothingQuality = "high"; return c; };
+// A phone that's short of memory can end the worker without a word: no answer for
+// this long, and scanner() starts another
+const NO_ANSWER = 8e3;
 async function askWorker(m, moved) {
-  const got = await new Promise(ok => { CAM.done = ok; CAM.worker.postMessage({look: ++CAM.look, ...m}, moved); });
+  let late;
+  const got = await new Promise(ok => {
+    CAM.done = ok;
+    CAM.worker.postMessage({look: ++CAM.look, ...m}, moved);
+    late = setTimeout(() => {
+      if (CAM.done !== ok) return;                // something else has been asked since
+      CAM.worker?.terminate(); CAM.worker = CAM.ready = null; STAMPS.clear();
+      ok({error: "the scanner stopped"});
+    }, NO_ANSWER);
+  }).finally(() => clearTimeout(late));
   if (got.error) throw new Error(got.error);
   return got;
 }
@@ -1558,6 +1571,7 @@ function byNumber(hits) {
 }
 function sawNumbers(got, asked) {
   if (asked) CAM.nums = new Map();
+  if (got.length) CAM.nums.n = (CAM.nums.n || 0) + 1;
   const jp = got.filter(([id]) => D.byId.get(id).set.jp), most = Math.max(...jp.map(([, v]) => v));
   if (jp.length && jp.length < got.length) {
     const over = most - Math.max(...got.filter(x => !jp.includes(x)).map(([, v]) => v));
@@ -1759,7 +1773,7 @@ function viewScan() {
     <input type="file" id="take" accept="image/*" capture="environment" class="hidden"><input type="file" id="photo" accept="image/*" class="hidden"></div>`;
   setZoom(camZoom);
   CAM.score.clear();
-  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = CAM.slab = CAM.view = null; CAM.past = []; CAM.finBy.clear(); CAM.told.clear(); CAM.signed.clear();
+  CAM.still = false; CAM.all = ""; CAM.again = null; CAM.fin = CAM.top = CAM.slab = CAM.view = null; CAM.past = []; CAM.finBy.clear(); CAM.told.clear(); CAM.signed.clear(); CAM.next = {name: "", n: 0, s: 0};
   $("#takephoto").onclick = () => $("#take").click();
   $("#usephoto").onclick = () => $("#photo").click();
   $("#take").onchange = $("#photo").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) scanPhoto(f); };
@@ -1801,22 +1815,32 @@ async function startCamera() {
   if (!here()) return CUR.kind === "scan" || stopCamera();
   camMsg("");
   while (here()) {
-    if (video.videoWidth && !sheetCard && !document.hidden) {
-      const top = CAM.fin?.n > 6 && CAM.look % 3 ? null : CAM.top;        // it's slower, so less once it's known
-      const box = framed(video), got = await lookIn(video, ...box, asksFor(top)).catch(() => null);
-      let slab, tongue = null, nums = [];
-      if (here() && got?.at && got.hits[0]?.[1] > .6) {
-        const at = got.at.map(([u, v]) => [box[0] + u * box[2], box[1] + v * box[3]]);
-        if (CAM.look % 2 || !CAM.slab || CAM.slab.n < 6) slab = await labelIn(video, at, got.sideways).catch(() => undefined);
-        // (once that's known it's only looked at now and then: it may be another copy)
-        if (here() && (!(CAM.tongue?.n > 5) || CAM.turn++ % 3 === 0)) tongue = await tongueIn(video, at).catch(() => null);
-        const says = tongue || CAM.tongue?.v;
-        if (here() && says && says[0] < Math.log(.9)) nums = await numbersIn(video, at, got.hits, got.sideways).catch(() => []);
-      }
-      if (here() && got) { stampsFor(got.hits); sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}, got.signed, slab, tongue, nums); }
-    }
+    // one look that goes wrong mustn't be the last, nor the phone taking the camera
+    // or the scanner away
+    if (!live() && !document.hidden) return startCamera();
+    if (video.videoWidth && !sheetCard && !document.hidden) try { await scanner(); if (here()) await oneLook(video, here); } catch (e) { console.error(e); }
     await new Promise(ok => setTimeout(ok, 120));
   }
+}
+async function oneLook(video, here) {
+  const top = CAM.fin?.n > 6 && CAM.look % 3 ? null : CAM.top;        // it's slower, so less once it's known
+  const box = framed(video), got = await lookIn(video, ...box, asksFor(top)).catch(() => null);
+  if (!here() || !got) return;
+  let slab, tongue = null, nums = [];
+  // the first look at another card is only to see whether the next says so too: reading it can wait
+  const it = got.hits[0]?.[1] > SURE && D.byId.get(got.hits[0][0]), other = it && CAM.view && !CAM.view.gone && plainName(it) !== CAM.view.name;
+  if (got.at && got.hits[0]?.[1] > .6 && !(other && CAM.next.name !== plainName(it))) {
+    const at = got.at.map(([u, v]) => [box[0] + u * box[2], box[1] + v * box[3]]), often = CAM.turn++ % 3 === 0;
+    if (!other && (CAM.look % 2 || !CAM.slab || CAM.slab.n < 6)) slab = await labelIn(video, at, got.sideways).catch(() => undefined);
+    // once these are known they're only looked at now and then: it may be another copy
+    const known = other ? null : CAM.tongue, clear = known && (known.n > 5 || (known.n > 1 && Math.max(...known.p || [0]) > .97));
+    if (here() && (!clear || often)) tongue = await tongueIn(video, at).catch(() => null);
+    const says = tongue || known?.v;
+    if (here() && says && says[0] < Math.log(.9) && (other || !(CAM.nums.n > 4) || often)) nums = await numbersIn(video, at, got.hits, got.sideways).catch(() => []);
+  }
+  if (!here()) return;
+  stampsFor(got.hits);
+  sawCards(got.hits, false, got.told, top && {c: top, ...got.finish}, got.signed, slab, tongue, nums);
 }
 // each look moves the scores part of the way, so one bad one doesn't shuffle
 // A World Championships deck's card is the ordinary one with a player's
@@ -1861,17 +1885,29 @@ function signedOnes(who, seen, hidden) {
 }
 // the matches, and what isn't a card doesn't settle on one. In tests with real
 // photos nearly everything over .66 is right. asked: show the best there are
-const SURE = .66, TOLD = 2;
+const SURE = .66, TOLD = 2, STRONG = .75;      // STRONG: past that hardly any are wrong
 function sawCards(hits, asked, told = [], finish = null, signed = [], slab, tongue = null, nums = []) {
   const now = new Map(hits);
   if (asked) CAM.score.clear();
   if (asked || !hits.length) { CAM.tongue = null; CAM.nums = new Map(); CAM.told.clear(); CAM.finBy.clear(); CAM.signed.clear(); CAM.top = CAM.slab = null; }
+  const forget = () => { CAM.tongue = null; CAM.nums = new Map(); CAM.finBy.clear(); CAM.told.clear(); CAM.signed.clear(); };
+  const here = hits[0] && D.byId.get(hits[0][0]), name0 = here ? plainName(here) : "", was = CAM.next;
+  let another = false;
+  if (!asked) {
+    const sees = here && hits[0][1] > SURE ? name0 : "";
+    CAM.next = {name: sees, n: sees && sees === was.name ? was.n + 1 : 1, s: Math.max(hits[0]?.[1] || 0, sees === was.name ? was.s : 0)};
+    // Another card's there when two looks in a row say so, or three that are less
+    // sure, and the one on the page is nowhere near: then all that's known of that
+    // one goes, instead of wearing off
+    const its = CAM.view && Math.max(0, ...hits.filter(([id]) => D.byId.has(id) && plainName(D.byId.get(id)) === CAM.view.name).map(([, v]) => v));
+    another = !!sees && !!CAM.view && CAM.view.name !== sees && CAM.next.n >= (CAM.next.s > STRONG ? 2 : 3) && its < hits[0][1] - .08;
+    if (another) { forget(); CAM.score.clear(); CAM.top = CAM.slab = null; }
+  }
   // it's been taken away when two looks in a row see something else: the next may
   // be another copy, so its stamp and foil are read again
-  const here = hits[0] && D.byId.get(hits[0][0]);
   if (!asked && CAM.view) {
-    CAM.away = here && plainName(here) === CAM.view.name ? 0 : CAM.away + 1;
-    if (CAM.away === 2) { CAM.tongue = null; CAM.nums = new Map(); CAM.finBy.clear(); CAM.told.clear(); CAM.view.old = 10; if (CAM.condUsed) { setCond("NM"); drawHits(); } }
+    CAM.away = name0 && name0 === CAM.view.name ? 0 : CAM.away + 1;
+    if (CAM.away === 2) { if (!another) forget(); CAM.view.old = 10; if (CAM.condUsed) { setCond("NM"); drawHits(); } }
   }
   // which of two that look the same: it takes a few looks that agree, or one that's sure
   for (const [a, b, v, twin] of told) {
@@ -1881,7 +1917,7 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab, tong
     CAM.told.set(k, [a, b, asked ? to : was ? was[2] * .7 + to * .3 : to * .6, twin]);
   }
   for (const [id, s] of CAM.score) { const v = s * .6 + (now.get(id) || .4) * .4; if (v < .5) CAM.score.delete(id); else CAM.score.set(id, v); }
-  for (const [id, s] of now) if (!CAM.score.has(id)) CAM.score.set(id, asked ? s : s * .85);
+  for (const [id, s] of now) if (!CAM.score.has(id)) CAM.score.set(id, asked || another ? s : s * .85);
   // what the numbers say of old cards with the same picture: [card, how surely it's
   // that and not the next best]. A reprint goes with the card it's a reprint of
   const twins = new Map();
@@ -1944,7 +1980,7 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab, tong
   // nothing that's clearly not it. Only 1 in 20 times did another Pokemon come within .12
   // (none at all once its number's been read)
   const read = [...CAM.told.values()].some(([a, b, v, twin]) => twin && Math.abs(v) > TOLD && (v > 0 ? b : a) === best[0]?.[0]);
-  if (sure) best = best.filter(([id, v]) => plainName(D.byId.get(id)) === name ? v >= top - .2 : !read && v >= top - .12);
+  if (sure) best = best.filter(([id, v]) => plainName(D.byId.get(id)) === name ? v >= top - .2 : !read && v >= top - (top > .8 ? .05 : .12));
   sawNumbers(nums, asked);
   const said = sawTongue(tongue, asked), lang = said?.[0] || "English";
   if (show && lang === "Japanese") {
@@ -1956,7 +1992,7 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab, tong
       const is = its?.c ? [its.c.id] : its?.some || [], not = its ? finishesOf(jp).foil.map(o => o.c.id).filter(id => !is.includes(id)) : [];
       CAM.top = jp;
       if (is.length) { const s = all[0][1]; all.splice(0, all.length, ...is.map((id, n) => [id, s + .05 - n * .01]), ...all.filter(([id]) => !is.includes(id) && (CAM.all || !not.includes(id)))); }
-      return steady({name, sure, gr, lang, more: CAM.all ? 0 : not.length, fins: new Map(), cards: all.filter(([, s]) => s > all[0][1] - .15).slice(0, 8).map(([id]) => ({id, f: ""}))}, asked);
+      return steady({name, sure, gr, lang, said: true, more: CAM.all ? 0 : not.length, fins: new Map(), cards: all.filter(([, s]) => s > all[0][1] - .15).slice(0, 8).map(([id]) => ({id, f: ""}))}, asked, another);
     }
   }
   // can't tell the language: the English one, with the Japanese one after it, or before
@@ -1964,38 +2000,50 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab, tong
   const un = !said && CAM.tongue && CAM.tongue.p[0] < .15;
   const maybe = show && !said && CAM.tongue && (asked || CAM.tongue.n > (un ? 1 : 3)) && CAM.tongue.p[1] > .2
     ? byNumber([...seen].sort((a, b) => b[1] - a[1])).slice(0, 1).map(([id]) => ({id, f: ""})) : [];
-  steady(!show ? null : {name, sure, gr, lang, more: CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length,
+  steady(!show ? null : {name, sure, gr, lang, said: !!said, more: CAM.all ? 0 : hidden.filter(id => CAM.score.get(id) > top - .2).length,
     fins: new Map(is && is.c.fin ? [[is.c.id, is.fin]] : []), cards: [...(un ? maybe : []), ...best.map(([id]) => ({id, f: finHere(D.byId.get(id))})).filter(b => !un || !maybe.some(m => m.id === b.id)),
-      ...maybe.filter(m => !un && !best.some(([id]) => id === m.id))]}, asked);
+      ...maybe.filter(m => !un && !best.some(([id]) => id === m.id))]}, asked, another);
 }
 // What's on the page follows the looks, but not every one: when it can't settle
 // on a card they go back and forth, and a card that moves can't be tapped. So
 // the first one stays till another's been first a few looks in a row, others
 // that keep coming up are added after it, and it all stays when the card's gone,
 // till the next one.
+// another: the looks are clear it's another card, so that one's there right away.
 const PAST = 8;
-function steady(v, asked) {
-  const was = CAM.view, past = CAM.past, now = CAM.now || asked;
+function steady(v, asked, another) {
+  const was = CAM.view, past = CAM.past, now = CAM.now || asked || another;
   const key = x => x.cards[0].id + x.cards[0].f, has = (x, id) => x.cards.some(c => c.id === id);
-  if (asked) past.length = 0;
+  if (asked || another) past.length = 0;
   past.push(v);
   if (past.length > PAST) past.shift();
-  const run = f => { let n = 0; while (n < past.length && f(past[past.length - 1 - n])) n++; return n; };
+  const run = (f, of = past) => { let n = 0; while (n < of.length && f(of[of.length - 1 - n])) n++; return n; };
+  if (v) v.best = Math.max(CAM.next.name === v.name || asked ? CAM.next.s : 0, was?.name === v.name ? was.best : 0);
   if (!v) {
     if (asked) { CAM.view = null; drawHits(); }
+    // one that never was more than a guess doesn't stay
+    else if (was && !was.gone && was.best < STRONG && run(p => !p) >= 4) { CAM.view = null; drawHits(); }
     else if (was && !was.gone && run(p => !p) >= PAST) was.gone = true;
     return say(asked);
   }
   if (performance.now() < CAM.hold && !asked) return;
+  // what isn't a card looks a little like some card, and like another the next look:
+  // a guess is only shown once three in a row were the same
+  if (!now && (!was || (was.gone && was.name !== v.name)) && v.best < STRONG && !(CAM.next.name === v.name && CAM.next.n >= 3)) return say();
   CAM.now = false;
+  if (was?.name === v.name) was.best = v.best;
+  // it was there before its language could be read, and now that's known
+  const reads = was?.name === v.name && !was.said && v.said;
+  if (reads && was.lang === v.lang) was.said = true;
   // which version it is stays too once it's known, or till another copy's had time
   // to be read (old: how many more looks that is)
   if (was && v.cards[0].f) was.old = null;
   if (was && (was.old == null || was.old-- > 0) && v.cards[0].id === was.cards[0].id && !v.cards[0].f && was.cards[0].f) { v.cards[0].f = was.cards[0].f; if (was.fins.has(v.cards[0].id)) v.fins = was.fins; }
   if (!was || was.gone || now || key(v) !== key(was)) {
     // one that's still in the running keeps its place longer than one that's gone
-    const need = !was || now ? 1 : has(v, was.cards[0].id) ? 5 : 3;
-    if (run(p => p && key(p) === key(v)) >= need) {
+    // (and a look that can't tell doesn't start it over)
+    const need = !was || now ? 1 : has(v, was.cards[0].id) ? 5 : 3, told = past.filter(p => p);
+    if (run(p => key(p) === key(v), told) >= need || (was && was.lang !== v.lang && (reads || run(p => p.lang === v.lang, told) >= 3))) {
       const next = !was || was.gone || asked || was.name !== v.name;
       if (was && was.name !== v.name) CAM.all = "";
       // another card: its condition is its own
@@ -2007,7 +2055,7 @@ function steady(v, asked) {
     }
   }
   const times = id => past.filter(p => p && has(p, id)).length;
-  const kept = was.cards.filter((c, n) => !n || run(p => p && !has(p, c.id)) < 4), more = v.cards.filter(c => !has(was, c.id) && times(c.id) >= 4);
+  const kept = was.cards.filter((c, n) => !n || run(p => !has(p, c.id), past.filter(p => p)) < 4), more = v.cards.filter(c => !has(was, c.id) && times(c.id) >= 4);
   const cards = [...kept, ...more].slice(0, 8), same = key(v) === key(was), label = g => g ? `${g.co} ${g.g}` : "";
   const other = same && run(p => p && key(p) === key(was) && label(p.gr) === label(v.gr)) >= 2;
   const changed = cards.length !== was.cards.length || more.length || (same && v.more !== was.more && run(p => p && p.more === v.more) >= 3) || (other && label(was.gr) !== label(v.gr));
@@ -2110,7 +2158,7 @@ async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
     CAM.again();
   } catch (e) { if (here()) camMsg(`<span>Couldn't look at that one: ${esc(e.message)}.</span>${again}`); }
 }
-document.addEventListener("click", e => { if (e.target.closest("[data-cam]")) { CAM.still = false; CAM.all = ""; CAM.again = CAM.view = null; CAM.past = []; CAM.score.clear(); sawCards([]); drawHits(); startCamera(); } });
+document.addEventListener("click", e => { if (e.target.closest("[data-cam]")) { CAM.still = false; CAM.all = ""; CAM.again = CAM.view = null; CAM.past = []; CAM.score.clear(); CAM.next = {name: "", n: 0, s: 0}; sawCards([]); drawHits(); startCamera(); } });
 document.addEventListener("visibilitychange", () => {
   if (CUR.kind !== "scan" || CAM.still) return;         // a picture's being looked at: the camera waits
   if (document.hidden) stopCamera(); else startCamera();
