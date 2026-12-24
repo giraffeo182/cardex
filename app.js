@@ -177,7 +177,7 @@ async function boot() {
   if (hit) {
     try { setData(await hit.json()); route(); } catch { D = null; }
   }
-  checkForUpdate(!D);
+  checkForUpdate(!D).then(weekly);
 }
 // bust: skip GitHub's few-minute cache too, for right after a refresh.
 // Says whether new data came in.
@@ -202,7 +202,7 @@ async function checkForUpdate(first, bust) {
   }
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && D && Date.now() - lastCheck > 30 * 60e3) checkForUpdate(false);
+  if (document.visibilityState === "visible" && D && Date.now() - lastCheck > 30 * 60e3) checkForUpdate(false).then(weekly);
 });
 
 // prices by condition, one small file per set, fetched when a card is opened
@@ -425,11 +425,17 @@ function picList() {
   return list;
 }
 const picURL = k => typeof k === "string" ? k : cardImg(Math.abs(k), k < 0 ? "in_1000x1000" : "200w");
-const MONTH = 30 * 864e5;
+// the ones there's no picture of: looked for again after half a year, or a few
+// days for a new set's, which get theirs around when it comes out
+function noPicture(none) {
+  const now = Date.now(), young = new Set();
+  for (const s of D.sets) if (now - new Date(s.date) < 90 * 864e5) for (const c of D.bySet[s.i]) young.add(c.id);
+  return new Set(none.filter(([k, at]) => now - at < (young.has(Math.abs(k)) ? 3 : 180) * 864e5).map(([k]) => k));
+}
 async function countOffline() {
   try {
-    const [ids, none, bytes, est, cache] = await Promise.all([Pics.ids(), Pics.none(Date.now() - MONTH), Pics.bytes(), navigator.storage?.estimate?.().catch(() => null), openCache()]);
-    OFF.have = {ids: new Set(ids), none: new Set(none), bytes};
+    const [ids, none, bytes, est, cache] = await Promise.all([Pics.ids(), Pics.none(), Pics.bytes(), navigator.storage?.estimate?.().catch(() => null), openCache()]);
+    OFF.have = {ids: new Set(ids), none: noPicture(none), bytes};
     OFF.used = est?.usage ?? null; OFF.room = est?.quota ? est.quota - est.usage : null;
     // (the browser can clear what it kept)
     if (store.get("offData", null) && !await cache?.match(DATA + "stamps/0.bin")) store.set("offData", null);
@@ -454,7 +460,7 @@ function drawOffline() {
   if (list) OFF.all = [...list.values()].reduce((n, b) => n + b, 0);
   const more = left && left.reduce((n, [, b]) => n + b, 0);
   el.innerHTML = `<div class="panel"><div class="hline"><b>Card data</b><span class="muted">about ${DATA_MB} MB</span></div>
-      <div class="muted">Every card's prices by condition, recent sales, price graphs, and everything the scanner uses. The cards and their main prices are always saved.</div>
+      <div class="muted">Every card's prices by condition, recent sales, price graphs, and everything the scanner uses. The cards and their main prices are always saved.${saved ? " This updates itself about once a week, when you open Cardex." : ""}</div>
       ${job?.kind === "data" ? running("data") : `${saved ? `<div>Saved, with prices from ${esc(priceAt(saved.prices))}.${stale ? " There are newer ones." : ""}</div>` : ""}${note("data")}
       <div class="links"><button class="btn ${saved && !stale ? "" : "primary"}" data-off-data ${off}>${saved ? "Update" : "Download card data"}</button></div>`}</div>
     <div class="panel"><div class="hline"><b>Pictures</b><span class="muted">${OFF.all ? `about ${size(OFF.all)}` : ""}</span></div>
@@ -471,11 +477,11 @@ const pause = ms => new Promise(ok => setTimeout(ok, ms));
 // one download at a time, with the screen kept on: a phone stops them when it's off
 let awake = null;
 const stayAwake = async () => { try { awake = await navigator.wakeLock?.request("screen"); } catch {} };
-document.addEventListener("visibilitychange", () => { if (OFF.job && document.visibilityState === "visible") stayAwake(); });
-async function offJob(kind, total, of, work) {
+document.addEventListener("visibilitychange", () => { if (OFF.job && !OFF.job.quiet && document.visibilityState === "visible") stayAwake(); });
+async function offJob(kind, total, of, work, quiet) {
   if (OFF.job) return;
-  const job = OFF.job = {kind, total, of, done: 0, n: 0, bytes: 0, at: Date.now(), stop: false};
-  OFF.note[kind] = ""; drawOffline(); stayAwake();
+  const job = OFF.job = {kind, total, of, done: 0, n: 0, bytes: 0, at: Date.now(), stop: false, quiet};
+  OFF.note[kind] = ""; drawOffline(); if (!quiet) stayAwake();
   navigator.storage?.persist?.().catch(() => {});
   try { await work(job); }
   catch (e) {
@@ -505,7 +511,7 @@ async function tryFetch(url, opts) {
     return {status: r.status, buf: r.ok ? await r.arrayBuffer() : null, type: r.headers.get("content-type")};
   } catch (e) { if (n === 3) throw e; await pause(1500 * (n + 1)); }
 }
-const saveData = () => offJob("data", D.sets.length + 64 + 2, 0, async job => {
+const saveData = quiet => offJob("data", D.sets.length + 64 + 2, 0, async job => {
   const cache = await openCache(), prices = D.raw.prices, cards = D.cards.length;
   if (!cache) throw {say: "This browser won't let Cardex save files."};
   const get = async url => {
@@ -528,8 +534,20 @@ const saveData = () => offJob("data", D.sets.length + 64 + 2, 0, async job => {
       else await cache.put(DATA + `hist/${g}.json`, new Response("{}"));         // no prices, so no past ones
     })];
   await several(6, work, job, async f => { await f(); job.done++; });
-  if (!job.stop) { store.set("offData", {prices}); forgetConds(); }
-});
+  if (!job.stop) { store.set("offData", {prices, at: Date.now()}); forgetConds(); }
+}, quiet);
+// Once it's been downloaded, the card data is kept no more than a week old: a
+// phone only lets Cardex do that while it's open, so it's when you open it. Not
+// while you're scanning, nor on mobile data where the phone says so (iPhones don't)
+async function weekly() {
+  const saved = store.get("offData", null), net = navigator.connection, now = Date.now();
+  if (!D || !saved || OFF.job || CUR.kind === "scan" || !navigator.onLine || net?.type === "cellular" || net?.saveData) return;
+  if (saved.prices === D.raw.prices || now - (saved.at || Date.parse(saved.prices)) < 7 * 864e5) return;
+  if (now - store.get("offTried", 0) < 6 * 3600e3) return;        // it didn't work a while ago
+  store.set("offTried", now);
+  await pause(4000);                                              // what you opened it for first
+  if (!OFF.job && CUR.kind !== "scan") saveData(true);
+}
 // TCGplayer answers 403 both for a picture it doesn't have and when it's had
 // enough of being asked. After a run of them, one it did have says which it is,
 // and if that's refused too this stops there.
@@ -587,7 +605,7 @@ document.addEventListener("click", async e => {
   const lang = hit("[data-off-lang]"), big = hit("[data-off-big]");
   if (lang) { OFF.lang = lang.dataset.offLang; store.set("picLang", OFF.lang); return drawOffline(); }
   if (big) { OFF.big = !!big.dataset.offBig; store.set("picBig", OFF.big); return drawOffline(); }
-  if (hit("[data-off-data]")) return saveData();
+  if (hit("[data-off-data]")) return saveData(false);
   if (hit("[data-off-pics]")) return savePics();
   if (hit("[data-off-clear]") && confirm(`Delete the ${plural(OFF.have.ids.size, "picture")} saved on this phone? You can download them again.`)) { await Pics.clear().catch(() => {}); OFF.note.pics = ""; countOffline(); }
 });

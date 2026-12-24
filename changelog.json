@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.24.0",
+      "date": "2026-12-24",
+      "title": "Card data keeps itself up to date",
+      "notes": [
+        "Once you've downloaded the card data, Cardex refreshes it about once a week when you open the app. Tap Update on the ⓘ page to do it yourself, like right before a card show.",
+        "It won't start while you're scanning. If it can't finish, what you have saved still works.",
+        "When a new set's pictures aren't out yet, Cardex looks for them again after a few days. New pictures show up on the ⓘ page as more to download."
+      ]
+    },
+    {
       "version": "2.23.0",
       "date": "2026-12-24",
       "title": "Every picture, full size",

@@ -29,12 +29,11 @@ const Pics = (() => {
     count: () => use(db => answer(store(db, "pics").count())),
     ids: () => use(db => answer(store(db, "pics").getAllKeys())),
     bytes: () => use(async db => await answer(store(db, "meta").get("bytes")) || 0),
-    async none(since) {
-      return use(async db => {
-        const s = store(db, "none"), [ids, at] = await Promise.all([answer(s.getAllKeys()), answer(s.getAll())]);
-        return ids.filter((_, i) => at[i] > since);
-      });
-    },
+    // [[key, when it was looked for]...]
+    none: () => use(async db => {
+      const s = store(db, "none"), [ids, at] = await Promise.all([answer(s.getAllKeys()), answer(s.getAll())]);
+      return ids.map((id, i) => [id, at[i]]);
+    }),
     // got: [[key, {b: ArrayBuffer, t: its type}]...], none: [key...]
     put: (got, none = []) => use(db => new Promise((ok, no) => {
       const t = db.transaction(["pics", "none", "meta"], "readwrite"), meta = t.objectStore("meta");
