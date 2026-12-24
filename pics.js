@@ -52,3 +52,28 @@ const Pics = (() => {
     })),
   };
 })();
+
+// Sellers' photos of the cards that sold, one size of each. TCGplayer shows those
+// to anybody but lets no other site read them, so they can't go in the database:
+// a cache takes one as it came, without the page seeing what's in it, and the
+// service worker hands it to the picture on the page. In 64 caches, by the start
+// of their id, since a big one is slow.
+const Sold = (() => {
+  const SIZE = 1000, NAME = "cardex-sold-", UUID = /^[0-9a-f-]{36}$/i;
+  const url = (id, height = SIZE) => `https://static.tcgplayer.com/${btoa(JSON.stringify({key: `${id}.jpg`, edits: {resize: {height}}}))}`;
+  const box = id => caches.open(NAME + (parseInt(id.slice(0, 2), 16) & 63));
+  const each = async what => { for (const k of await caches.keys()) if (k.startsWith(NAME)) await what(k); };
+  const idOf = address => {
+    try { const id = JSON.parse(atob(new URL(address).pathname.slice(1))).key.slice(0, 36); return UUID.test(id) ? id : null; } catch { return null; }
+  };
+  return {
+    url,
+    // the saved one for this address, whatever size that asks for
+    match: async address => { const id = idOf(address); return id ? (await box(id)).match(url(id)) : undefined; },
+    has: async id => !!await (await box(id)).match(url(id)),
+    put: async (id, response) => (await box(id)).put(url(id), response),
+    drop: async id => (await box(id)).delete(url(id)),
+    ids: async () => { const out = []; await each(async k => { for (const r of await (await caches.open(k)).keys()) { const id = idOf(r.url); if (id) out.push(id); } }); return out; },
+    clear: () => each(k => caches.delete(k)),
+  };
+})();

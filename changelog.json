@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.32.0",
+      "date": "2026-12-24",
+      "title": "Sold cards' photos on your phone",
+      "notes": [
+        "Settings has a download for the photos of sold cards, to have with no signal. It gets the card data too. You can stop and carry on later.",
+        "Replace old ones automatically is on to start with: about once a week, when you open Cardex, photos of newer sales take the place of the old ones. It waits while you're scanning. Turn it off to do it yourself with Update."
+      ]
+    },
+    {
       "version": "2.31.0",
       "date": "2026-12-24",
       "title": "When it last sold, with photos",
