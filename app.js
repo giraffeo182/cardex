@@ -207,6 +207,26 @@ document.addEventListener("visibilitychange", () => {
 
 // prices by condition, one small file per set, fetched when a card is opened
 const COND = new Map();
+// A file of the card data: a fresh one, or the saved one when there's no signal,
+// or one so weak that the fresh one takes longer than this (it's still saved if
+// it comes). null when there isn't one.
+const PATIENCE = 4e3, NO_PATIENCE = 20e3;
+async function dataFile(url, wait = PATIENCE, onSaved) {
+  const cache = await openCache(), saved = cache && await cache.match(url).catch(() => null);
+  let t;
+  const fresh = (async () => {
+    const r = await fetch(url, {cache: "no-cache"});
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const buf = await r.arrayBuffer();
+    try { if (cache) { await cache.put(url, new Response(buf.slice(0))); onSaved?.(); } } catch {}
+    return buf;
+  })();
+  const late = new Promise((_, no) => { t = setTimeout(() => no(new Error("the connection is too slow")), saved ? wait : NO_PATIENCE); });
+  try { return await Promise.race([fresh, late]); }
+  catch (e) { if (!saved) throw e; return saved.arrayBuffer(); }
+  finally { clearTimeout(t); }
+}
 function forgetConds() {
   COND.clear(); CV.clear(); HIST.clear();
   const c = sheetCard;
@@ -214,16 +234,10 @@ function forgetConds() {
 }
 function setFile(kept, folder, slug) {
   if (!kept.has(slug)) kept.set(slug, (async () => {
-    const url = DATA + `${folder}/${slug}.json`, cache = await openCache();
     try {
-      const r = await fetch(url, {cache: "no-cache"});
-      if (r.status === 404) return {};
-      if (!r.ok) throw new Error(r.status);
-      cache?.put(url, r.clone()).catch(() => {});
-      return await r.json();
+      const buf = await dataFile(DATA + `${folder}/${slug}.json`);
+      return buf ? JSON.parse(new TextDecoder().decode(buf)) : {};
     } catch {
-      const saved = cache && await cache.match(url);
-      if (saved) return saved.json();
       kept.delete(slug);
       return null;
     }
@@ -373,13 +387,180 @@ function markNew() {
 }
 function viewAbout() {
   const top = LOG.list?.[0];
-  setTitle("What's new", top ? `Cardex ${top.version}` : "Cardex");
+  setTitle("Offline & what's new", top ? `Cardex ${top.version}` : "Cardex");
   if (top) store.set("seenVersion", top.version);
-  main.innerHTML = !LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
+  main.innerHTML = `<h2 class="sec">Offline</h2><div id="offline"></div>` + (!LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
     : `<h2 class="sec">Version history</h2><div class="vers">${LOG.list.map((v, i) => `<div class="ver">
         <div class="hline"><b>v${esc(v.version)}${i ? "" : `<em class="tag">You're on this</em>`}</b><span>${esc(day(v.date))}</span></div>
-        <h3>${esc(v.title)}</h3><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("")}</div>`;
+        <h3>${esc(v.title)}</h3><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("")}</div>`);
+  drawOffline(); countOffline();
 }
+
+/* ================================================================ offline */
+// Cards, main prices and the app are always on the phone. The rest is fetched
+// when it's needed and kept from then on; these two get all of it at once, to
+// have at a card show with no signal: the data (prices by condition, sales,
+// graphs, what the scanner needs) and TCGplayer's pictures (pics.js).
+const OFF = {job: null, note: {}, have: null, used: null, room: null, scope: store.get("picScope", "en")};
+const DATA_MB = 43, PIC_KB = {en: 21.3, jp: 15.7};      // what they come to: all of the data, and a picture on average
+const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${b >= 1e7 || !b ? Math.round(b / 1e6) : (b / 1e6).toFixed(1)} MB`;
+// the pictures to have, your own cards' first and then the newest sets': Map of
+// TCGplayer's number: how big one like it is
+function picList(scope) {
+  const list = new Map(), add = c => {
+    const at = c.pic !== undefined ? c.pic : c;         // the card whose picture it shows
+    if (at && !at.x && (scope === "all" || !c.set.jp || owned(c))) list.set(at.id, PIC_KB[at.set.jp ? "jp" : "en"] * 1e3);
+  };
+  for (const e of COL.data.cards) { const c = D.byKey.get(e.key); if (c) add(c); }
+  for (const s of [...D.sets].sort((a, b) => !!a.jp - !!b.jp || b.date.localeCompare(a.date))) D.bySet[s.i].forEach(add);
+  return list;
+}
+const MONTH = 30 * 864e5;
+async function countOffline() {
+  try {
+    const [ids, none, bytes, est, cache] = await Promise.all([Pics.ids(), Pics.none(Date.now() - MONTH), Pics.bytes(), navigator.storage?.estimate?.().catch(() => null), openCache()]);
+    OFF.have = {ids: new Set(ids), none: new Set(none), bytes};
+    OFF.used = est?.usage ?? null; OFF.room = est?.quota ? est.quota - est.usage : null;
+    // (the browser can clear what it kept)
+    if (store.get("offData", null) && !await cache?.match(DATA + "stamps/0.bin")) store.set("offData", null);
+  } catch { OFF.have ||= {ids: new Set(), none: new Set(), bytes: 0}; }
+  drawOffline();
+}
+function drawOffline() {
+  const el = $("#offline");
+  if (!el || !D) return;
+  const job = OFF.job, saved = store.get("offData", null), have = OFF.have;
+  const running = kind => `<progress max="${job.total}" value="${job.done}"></progress>
+    <div class="muted">${kind === "pics" ? `${job.done.toLocaleString()} of ${plural(job.total, "picture")}` : `${Math.floor(100 * job.done / job.total)}%`}, ${size(job.bytes)} downloaded. Keep Cardex open.</div>
+    <div class="links"><button class="btn" data-off-stop>${job.stop ? "Stopping…" : "Stop"}</button></div>`;
+  const note = k => OFF.note[k] ? `<div class="err">${esc(OFF.note[k])}</div>` : "";
+  const stale = saved && saved.prices !== D.raw.prices, off = job ? "disabled" : "";
+  const list = have && !job && picList(OFF.scope), left = list && [...list].filter(([id]) => !have.ids.has(id) && !have.none.has(id));
+  if (list) OFF.all = [...list.values()].reduce((n, b) => n + b, 0);
+  const more = left && left.reduce((n, [, b]) => n + b, 0);
+  el.innerHTML = `<div class="panel"><div class="hline"><b>Card data</b><span class="muted">about ${DATA_MB} MB</span></div>
+      <div class="muted">Every card's prices by condition, recent sales, price graphs, and everything the scanner uses. The cards and their main prices are always saved.</div>
+      ${job?.kind === "data" ? running("data") : `${saved ? `<div>Saved, with prices from ${esc(priceAt(saved.prices))}.${stale ? " There are newer ones." : ""}</div>` : ""}${note("data")}
+      <div class="links"><button class="btn ${saved && !stale ? "" : "primary"}" data-off-data ${off}>${saved ? "Update" : "Download card data"}</button></div>`}</div>
+    <div class="panel"><div class="hline"><b>Card pictures</b><span class="muted">${OFF.all ? `about ${size(OFF.all)}` : ""}</span></div>
+      <div class="muted">A small picture of every card TCGplayer has one of. The big ones you see when you open a card still need a connection. Use Wi-Fi.</div>
+      ${job?.kind === "pics" ? running("pics") : !left ? (have ? "" : `<div class="muted">Checking what's saved…</div>`) : `<div class="chips">${[["en", "English"], ["all", "English and Japanese"]].map(([k, t]) => `<button class="chip ${OFF.scope === k ? "on" : ""}" data-off-scope="${k}" ${off}>${t}</button>`).join("")}</div>
+      ${have.ids.size ? `<div>${plural(have.ids.size, "picture")} saved, ${size(have.bytes)}.${left.length ? "" : " That's all of them."}</div>` : ""}${note("pics")}
+      <div class="links">${left.length ? `<button class="btn primary" data-off-pics ${off}>Download ${have.ids.size ? `${left.length.toLocaleString()} more` : "pictures"}, about ${size(more)}</button>` : ""}${have.ids.size ? `<button class="btn" data-off-clear ${off}>Delete pictures</button>` : ""}</div>`}</div>
+    ${OFF.used ? `<div class="note pad">Cardex is using about ${size(OFF.used)} on this phone, by the browser's count.</div>` : ""}`;
+}
+let offDrawn = 0;
+function offTick() { if (Date.now() - offDrawn > 300) { offDrawn = Date.now(); drawOffline(); } }
+const pause = ms => new Promise(ok => setTimeout(ok, ms));
+// one download at a time, with the screen kept on: a phone stops them when it's off
+let awake = null;
+const stayAwake = async () => { try { awake = await navigator.wakeLock?.request("screen"); } catch {} };
+document.addEventListener("visibilitychange", () => { if (OFF.job && document.visibilityState === "visible") stayAwake(); });
+async function offJob(kind, total, work) {
+  if (OFF.job) return;
+  const job = OFF.job = {kind, total, done: 0, bytes: 0, stop: false};
+  OFF.note[kind] = ""; drawOffline(); stayAwake();
+  navigator.storage?.persist?.().catch(() => {});
+  try { await work(job); }
+  catch (e) {
+    job.stop = true;
+    OFF.note[kind] = e.name === "QuotaExceededError" ? "This phone has no more room for Cardex. What's downloaded so far is saved."
+      : `${e.say || "The connection dropped."} What's downloaded so far is saved: tap to carry on.`;
+  }
+  OFF.job = null;
+  awake?.release?.().catch(() => {}); awake = null;
+  await countOffline();
+}
+// a few at a time, till they're done, it's stopped or one fails
+async function several(n, list, job, one) {
+  let i = 0;
+  const ends = await Promise.allSettled(Array.from({length: n}, async () => {
+    while (i < list.length && !job.stop) {
+      try { await one(list[i++]); } catch (e) { job.stop = true; throw e; }
+      offTick();
+    }
+  }));
+  const bad = ends.find(x => x.reason);
+  if (bad) throw bad.reason;
+}
+async function tryFetch(url, opts) {
+  for (let n = 0; ; n++) try {
+    const r = await fetch(url, {...opts, signal: AbortSignal.timeout?.(60e3)});
+    return {status: r.status, buf: r.ok ? await r.arrayBuffer() : null};
+  } catch (e) { if (n === 3) throw e; await pause(1500 * (n + 1)); }
+}
+const saveData = () => offJob("data", D.sets.length + 64 + 2, async job => {
+  const cache = await openCache(), prices = D.raw.prices, cards = D.cards.length;
+  if (!cache) throw {say: "This browser won't let Cardex save files."};
+  const get = async url => {
+    const {status, buf} = await tryFetch(url, {cache: "no-cache"});
+    if (!buf && status !== 404) throw {say: `The download was refused (${status}). Try again in a while.`};
+    if (buf) job.bytes += buf.byteLength;
+    return buf;
+  };
+  const keep = async path => {
+    const buf = await get(DATA + path);
+    if (buf || path.endsWith(".json")) await cache.put(DATA + path, new Response(buf || "{}"));   // {}: it has none, known without a signal too
+    return !!buf;
+  };
+  const sets = [...D.sets].sort((a, b) => !!a.jp - !!b.jp).map(s => s.slug);
+  const work = [async () => { if (await keep("scan2.bin")) store.set("scanCards", cards); },
+    async () => { for (const f of ["signed.bin", ...new Set([...UNSTAMP.values()].map(([slug]) => `stamped/un-${slug}.webp`))]) await get(f); },   // sw.js keeps these
+    ...Array.from({length: 64}, (_, n) => () => keep(`stamps/${n}.bin`)),
+    ...sets.map(g => async () => {
+      if (await keep(`cond/${g}.json`)) await keep(`hist/${g}.json`);
+      else await cache.put(DATA + `hist/${g}.json`, new Response("{}"));         // no prices, so no past ones
+    })];
+  await several(6, work, job, async f => { await f(); job.done++; });
+  if (!job.stop) { store.set("offData", {prices}); forgetConds(); }
+});
+// TCGplayer answers 403 both for a picture it doesn't have and when it's had
+// enough of being asked. After a run of them, one it did have says which it is,
+// and if that's refused too this stops there.
+async function savePics() {
+  const have = OFF.have, todo = [...picList(OFF.scope)].filter(([id]) => !have.ids.has(id) && !have.none.has(id));
+  const need = todo.reduce((n, [, b]) => n + b, 0);
+  if (OFF.room != null && need > OFF.room && !confirm(`This needs about ${size(need)}, and this phone only has about ${size(OFF.room)} for Cardex. Download what fits?`)) return;
+  await offJob("pics", todo.length, async job => {
+    // missing: [when it was asked for, id]. Only sure once one asked for later came
+    let got = [], missing = [], asked = 0, lastGood = 0, good = have.ids.values().next().value ?? null, checking = null;
+    const unsure = () => missing.filter(([n]) => n > lastGood);
+    const save = async () => {
+      const g = got, m = missing.filter(([n]) => n < lastGood).map(([, id]) => id);
+      got = []; missing = unsure();
+      if (g.length || m.length) await Pics.put(g, m);
+    };
+    const refused = {say: "TCGplayer stopped handing out pictures. Try again in a few hours."};
+    const check = async () => {
+      const n = ++asked;
+      if (good == null || !(await tryFetch(cardImg(good), {cache: "no-store"})).buf) throw refused;
+      lastGood = Math.max(lastGood, n); await save();
+    };
+    try {
+      await several(4, todo, job, async ([id]) => {
+        if (checking) await checking;
+        const n = ++asked, {status, buf} = await tryFetch(cardImg(id), {cache: "no-store"});
+        if (buf) { got.push([id, buf]); job.bytes += buf.byteLength; if (n > lastGood) { lastGood = n; good = id; } }
+        else if (status === 403 || status === 404) missing.push([n, id]);
+        else throw refused;
+        job.done++;
+        if (unsure().length >= 25) await (checking ||= check().finally(() => { checking = null; }));
+        else if (got.length >= 40) await save();
+      });
+      if (!job.stop && unsure().length) await check();
+    } finally { await save(); }
+  });
+}
+document.addEventListener("click", async e => {
+  const hit = s => e.target.closest(s);
+  if (hit("[data-off-stop]")) { if (OFF.job) { OFF.job.stop = true; drawOffline(); } return; }
+  if (OFF.job) return;
+  const scope = hit("[data-off-scope]");
+  if (scope) { OFF.scope = scope.dataset.offScope; store.set("picScope", OFF.scope); return drawOffline(); }
+  if (hit("[data-off-data]")) return saveData();
+  if (hit("[data-off-pics]")) return savePics();
+  if (hit("[data-off-clear]") && confirm(`Delete the ${plural(OFF.have.ids.size, "picture")} saved on this phone? You can download them again.`)) { await Pics.clear().catch(() => {}); OFF.note.pics = ""; countOffline(); }
+});
 
 /* ================================================================ pokédex */
 function viewDex() {
@@ -1453,12 +1634,8 @@ function scanner() {
     cache?.delete(DATA + "scan.bin").catch(() => {});       // the one before 2.2
     // 4 MB, so it's only fetched again when there are new cards
     if (saved && store.get("scanCards", 0) === rev) buf = await saved.arrayBuffer();
-    else try {
-      const r = await fetch(url, {cache: "no-cache"});
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      buf = await r.arrayBuffer();
-      await cache?.put(url, new Response(buf.slice(0))).then(() => store.set("scanCards", rev)).catch(() => {});
-    } catch (e) { if (!saved) throw e; buf = await saved.arrayBuffer(); }
+    else buf = await dataFile(url, 8e3, () => store.set("scanCards", rev));
+    if (!buf) throw new Error("HTTP 404");
     CAM.worker = new Worker("scan.js");
     CAM.worker.onmessage = e => { if (!e.data.look || e.data.look === CAM.look) CAM.done?.(e.data); };   // not an answer about an earlier picture
     CAM.worker.onerror = () => CAM.done?.({error: "the scanner stopped"});
@@ -1494,18 +1671,8 @@ function stampsFor(hits) {
   return wait.length ? Promise.all(wait) : null;
 }
 async function getStamps(n) {
-  const url = `${DATA}stamps/${n}.bin`, cache = await openCache();
-  let buf;
-  try {
-    const r = await fetch(url, {cache: "no-cache"});
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    buf = await r.arrayBuffer();
-    cache?.put(url, new Response(buf.slice(0))).catch(() => {});
-  } catch (e) {
-    const saved = await cache?.match(url);
-    if (!saved) throw e;
-    buf = await saved.arrayBuffer();
-  }
+  const buf = await dataFile(`${DATA}stamps/${n}.bin`);
+  if (!buf) throw new Error("HTTP 404");
   CAM.worker.postMessage({marks: buf}, [buf]);
 }
 // what scan.js makes of a picture (or a video) inside a box: {hits: [[card id,
@@ -2203,7 +2370,7 @@ async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
       const look = ask => lookIn(cv, (cv.width - w) / 2, (cv.height - h) / 2, w, h, ask, {img: full, x: x0, y: y0, k});
       let got = await look();
       const need = here() && (got.hits[0]?.[1] || 0) > most && stampsFor(got.hits);
-      if (need) await need;
+      if (need) await Promise.race([need, new Promise(ok => setTimeout(ok, PATIENCE + 1e3))]);    // not for long, when the signal's weak
       const first = got.hits[0]?.[1] > most ? D.byId.get(got.hits[0][0]) : null, ask = asksFor(first);
       if (need || ask) got = await look(ask);
       for (const [id, v] of got.hits) all.set(id, Math.max(v, all.get(id) || 0));

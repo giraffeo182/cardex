@@ -253,6 +253,11 @@ table.conds { width: 100%; border-collapse: collapse; margin-top: 16px; font-siz
 .up { color: var(--price); } .down { color: var(--danger); } .err { color: var(--danger) !important; }
 .panel { margin: 12px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; font-size: 13.5px; display: grid; gap: 4px; }
 .panel .links { margin-top: 8px; }
+.panel .chips { padding: 0; margin-top: 8px; flex-wrap: wrap; }
+.panel progress { appearance: none; -webkit-appearance: none; width: 100%; height: 8px; margin-top: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--panel2); }
+.panel progress::-webkit-progress-bar { background: var(--panel2); }
+.panel progress::-webkit-progress-value { background: var(--accent); }
+.panel progress::-moz-progress-bar { background: var(--accent); }
 .golink { display: flex; align-items: center; justify-content: space-between; }
 .golink > span { display: grid; gap: 2px; }
 .golink svg { width: 20px; height: 20px; flex: none; color: var(--faint); }
@@ -375,7 +380,7 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
   <button class="icon hidden" id="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
   <div class="ttl"><b id="title">Cardex</b><span id="subtitle"></span></div>
   <button class="icon" data-refresh aria-label="Refresh prices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 4v5.5H15"/><path d="M3.5 20v-5.5H9"/><path d="M5.2 9a7.5 7.5 0 0 1 12.6-2.6l2.7 3.1M3.5 14.500l2.700 3.100A7.500 7.500 0 0 0 18.800 15"/></svg></button>
-  <a class="icon" id="info" href="#/about" aria-label="Version and what's new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/></svg></a>
+  <a class="icon" id="info" href="#/about" aria-label="Offline downloads and what's new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/></svg></a>
 </header>
 <main id="main"><div class="boot"><div class="spin"></div><div id="bootmsg">Loading every card…</div></div></main>
 <nav class="tabs" id="tabs">
@@ -387,6 +392,7 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 </nav>
 <div class="sheet hidden" id="sheet"></div>
 <script src="search.js"></script>
+<script src="pics.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.22.0",
+      "date": "2026-12-24",
+      "title": "Download everything for offline",
+      "notes": [
+        "Tap the ⓘ at the top for two new downloads, for card shows with no signal. Do them on Wi-Fi and keep Cardex open till they finish.",
+        "Card data, about 43 MB: every card's prices by condition, recent sales, price graphs, and everything the scanner uses. Update it before a show for the latest prices.",
+        "Card pictures: about 600 MB for the English cards, or 1 GB with the Japanese ones. You can stop and carry on later, or delete them.",
+        "It also shows how much space Cardex is using on your phone.",
+        "When the signal's weak, Cardex uses what's saved after a few seconds instead of waiting."
+      ]
+    },
+    {
       "version": "2.21.0",
       "date": "2026-12-23",
       "title": "A page for language exclusives",
