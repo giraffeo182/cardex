@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.20.0",
+      "date": "2026-12-23",
+      "title": "Language exclusives in the search",
+      "notes": [
+        "The Search page lists the cards that were never printed in English: all of them, just the Japanese ones, or Chinese, Korean, Indonesian, Thai and the rest by language.",
+        "You can type it too: \"japanese exclusive pikachu\", \"chinese exclusives\", \"never printed in english\"."
+      ]
+    },
+    {
       "version": "2.19.0",
       "date": "2026-12-23",
       "title": "Search by artist, attack and cameo",

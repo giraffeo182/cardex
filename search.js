@@ -74,6 +74,8 @@ const Search = (() => {
   //  fin: the versions of the card it means, to show the price of
   //  lets: kinds of cards to let in that are otherwise switched off: V variants, R reprints, N not tournament legal, J not in English]
   // test: (the card as app.js has it, f: {name: without its notes, notes, kinds: its types or what else it is, stage, subs: the groups in dex.json's "more"})
+  // the languages that have cards of their own, most first
+  const LANGS = ["Chinese", "Indonesian", "Korean", "Thai", "Spanish", "French", "German", "Italian", "Portuguese", "Russian"];
   const LEXICON = [
     ...Object.entries(TYPES).flatMap(([t, say]) => [
       [`${t} type`, say, (c, f) => f.kinds.has(t), {own: 1}],
@@ -185,7 +187,10 @@ const Search = (() => {
       [`Gen ${i + 1}`, [r, `${r} region`, `gen ${i + 1}`, `gen${i + 1}`, `generation ${i + 1}`], c => c.dex.some(n => D.mons.get(n)?.gen === i + 1)]]),
     ["Japanese", ["japanese", "japan", "jp", "jpn", "jap"], c => !!c.set.jp && !c.set.ww, {lets: "J"}],
     ["English", ["english", "eng"], c => !c.set.jp, {own: 1}],
-    ...["Chinese", "Korean", "Indonesian", "Thai"].map(l => [l, [l.toLowerCase()], c => !!c.x?.l.includes(l), {lets: "J"}]),
+    // never printed in English (c.only), and never in Japanese either (c.x)
+    ["Language exclusives", ["language exclusive", "never printed in english", "never in english", "not printed in english", "foreign exclusive"], c => !!c.only, {lets: "J"}],
+    ["Japanese exclusives", ["japanese exclusive", "japan exclusive", "jp exclusive", "japanese only", "japan only", "jp only", "only in japan", "only in japanese"], c => !!c.only && !c.set.ww, {lets: "J"}],
+    ...LANGS.map(l => [`${l} exclusives`, [`${l} exclusive`, `${l} only`, `only in ${l}`, l].map(s => s.toLowerCase()), c => !!c.x?.l.includes(l), {lets: "J"}]),
     ["Other languages", ["other language", "not in english", "foreign"], c => !!c.set.jp, {lets: "J"}],
   ].map(([label, say, test, more = {}], n) => ({n, label, say, test, ...more}));
   // what the Search page lists, by their names above: a tap types the first way to say it
@@ -197,6 +202,7 @@ const Search = (() => {
     ["Subsets", ["Trainer Gallery", "Galarian Gallery", "Radiant Collection", "Shiny Vault", "Classic Collection", "Character Rare"]],
     ["Groups", ["Cameos", "Dark Pokémon", "Light Pokémon", "Team Rocket's Pokémon", "Trainers' Pokémon", "Team Magma's", "Team Aqua's", "Pokémon SP", "Team Plasma", "Ultra Beast",
       "Single Strike", "Rapid Strike", "Fusion Strike", "Ancient", "Future", "Tera", "Alolan forms", "Galarian forms", "Hisuian forms", "Paldean forms", "Baby Pokémon", "Eeveelutions", "Starters"]],
+    ["Language exclusives", ["Language exclusives", "Japanese exclusives", ...LANGS.map(l => `${l} exclusives`)]],
     ["Versions and stamps", ["1st Edition", "Reverse holo", "Poké Ball pattern", "Master Ball pattern", "Energy symbol pattern", "Other ball patterns", "Cosmos holo", "Cracked ice holo", "Stamped",
       "Staff", "Prerelease", "Winner", "Pokémon Center", "Jumbo", "World Championship decks", "Prize Pack", "McDonald's", "Trick or Trade", "Trainer Kit", "Vintage"]],
     ["Types", Object.keys(TYPES).map(t => `${t} type`)],
@@ -562,7 +568,7 @@ const Search = (() => {
     return {list, phrases: [...shown.values()], fixed: q.fixed, without, lets: phrases.map(x => x.l.lets || "").join(""), fin: phrases.find(x => x.l.fin)?.l.fin || "", mons};
   }
   // [[title, [{label, say}]]] for the Search page, and how many cards one has (in
-  // English, without what's switched off by default unless that's what it is)
+  // English unless it's a language, without what's switched off by default unless that's what it is)
   function subsets() {
     ready();
     const drawn = new Map();
@@ -571,8 +577,9 @@ const Search = (() => {
     return [...GROUPS.map(([title, labels]) => [title, labels.map(label => { const l = LEXICON.find(x => x.label === label); return {label, say: l.say[0] + " "}; })]), ...(top.length ? [["Artists", top]] : [])];
   }
   function count(label) {
+    ready();
     const l = LEXICON.find(x => x.label === label), m = lexMask(l), lets = l.lets || "";
-    return D.cards.reduce((n, c) => n + (m[c.i] && !c.set.jp && (!c.v || lets.includes("V")) && (c.of < 0 || lets.includes("R")) && (!c.ntl || lets.includes("N")) ? 1 : 0), 0);
+    return D.cards.reduce((n, c) => n + (m[c.i] && (!c.set.jp || lets.includes("J")) && (!c.v || lets.includes("V")) && (c.of < 0 || lets.includes("R")) && (!c.ntl || lets.includes("N")) ? 1 : 0), 0);
   }
   // get ready before anything's typed
   return {use, find, subsets, count, warm: () => { if (D) ready(); }};
