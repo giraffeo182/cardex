@@ -6,6 +6,7 @@ Add it to your home screen (Share → Add to Home Screen on iPhone, or Install a
 
 - `index.html`: the page and its styles
 - `app.js`: everything it does
+- `search.js`: finds cards from what you'd call them ("grovyle leaf", "lycanroc IR"). `LEXICON` in it has everything it understands
 - `scan.js`: recognizes a card in a camera picture
 - `finish.bin`: what `scan.js` learned from photos: finding a card despite foil and glare, and three small neural networks for reverse holos, ball patterns and 1st Editions (`finish_train.py` and `look_train.py` in PokeSniper make it)
 - `more.bin`: more to know some cards by than their picture: BREAK and LEGEND cards, which are sideways, and pale foil cards, by what they look like in photos, and the backs, which aren't any card (`look_train.py` in PokeSniper makes it)

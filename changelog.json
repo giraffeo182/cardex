@@ -2,6 +2,20 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.18.0",
+      "date": "2026-12-23",
+      "title": "Search the way you'd say it",
+      "notes": [
+        "Search by what a card is, in any order: \"grovyle leaf\" is every Grass type Grovyle, \"grovyle delta species\" the delta one, \"lycanroc illustration rare\" its IRs. You don't need the number or set.",
+        "It knows types, rarities (IR, SIR, full art, alt art, gold, rainbow, shiny...), stages, Supporters, Items and other Trainers, ex, V, GX, LV.X, Prime, Gold Star, eras like \"swsh era\", years, \"gen 3\", \"eeveelutions\" and \"under $5\".",
+        "Spelling doesn't have to be right. \"groyvle\" finds Grovyle, and it says what it searched for.",
+        "The buttons under the search box show how it read what you typed. Tap one to have it be just a word: \"leaf\" is then Leafeon and Leaf, not Grass types.",
+        "Ask for \"reverse holo\" or \"1st edition\" and the cards show that version and its price.",
+        "When no card fits everything, it shows the closest ones and says what it left out. When the only ones are variants, reprints or in other languages, it shows those.",
+        "Works the same on a set's page, a Pokémon's page and in your collection."
+      ]
+    },
+    {
       "version": "2.17.0",
       "date": "2026-12-23",
       "title": "Scan one card after another",

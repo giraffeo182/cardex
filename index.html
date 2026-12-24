@@ -87,6 +87,11 @@ select.sort { flex: none; width: 128px; min-width: 0; text-overflow: ellipsis; h
 .chip.opt.on .n { color: var(--muted); opacity: 1; }
 .chip.opt::before { content: ""; width: 12px; height: 12px; border-radius: 4px; border: 1.5px solid var(--faint); }
 .chip.opt.on::before { background: var(--accent); border-color: var(--accent); }
+.chip.read { border-style: dashed; color: var(--muted); text-decoration: line-through; }
+.chip.read.on { background: var(--panel2); border-style: solid; border-color: var(--accent); color: var(--text); text-decoration: none; }
+.count .read { margin-top: 3px; }
+.try { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0; }
+.try .chip { color: var(--text); }
 .count { padding: 4px 14px 10px; font-size: 13px; color: var(--muted); }
 .count b { color: var(--text); font-weight: 600; }
 
@@ -372,6 +377,7 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
   <a href="#/col" data-tab="col"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="3" width="12" height="16" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h9"/></svg>Collection</a>
 </nav>
 <div class="sheet hidden" id="sheet"></div>
+<script src="search.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -137,6 +137,7 @@ function setData(doc) {
   for (const g of doc.gens) for (const [n, name, count] of g.mons) mons.set(n, {n, name, count, gen: g.gen, region: g.region});
   D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, byKey, mons, same, japan, prints, cameos, pictured, gens: doc.gens, eras: doc.eras};
   applyMyPrices();
+  Search.use(D);
 }
 // Where a card's price comes from (build_dex.py): 0 TCGplayer's market price,
 // and for a card without one the next best thing. 4: eBay's or Cardmarket's,
@@ -165,9 +166,6 @@ function cardKey(name, num, slug, own) {
   const base = slugify(name.replace(NOTES_RX, "").replace(/\s+/g, " ").trim().toLowerCase());
   return `${num ? `${base}-${numberKey(num)}` : base}-${slug}`;
 }
-// the text a search looks through, made once per card when first needed
-const hay = c => c._q || (c._q = fold(`${c.name} ${c.num} ${c.set.name} ${c.set.code || ""} ${c.r} ${short(c.r)} ${c.v} ${c.x ? c.x.l.join(" ") : c.set.jp ? "Japanese" : ""}`));
-const nameHay = c => c._n || (c._n = fold(`${c.name} ${c.v}`));
 
 async function openCache() { try { return await caches.open(DATA_CACHE); } catch { return null; } }
 
@@ -276,7 +274,7 @@ function rerender() {
 }
 function draw(r) {
   CUR.path = r.path; CUR.kind = r.kind; CUR.shown = []; CUR.drawn = 0; CUR.f = null;
-  CUR.progress = null; CUR.tile = null; main.onclick = null;
+  CUR.progress = null; CUR.tile = null; CUR.ver = null; main.onclick = null;
   clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1;
   if (CUR.io) CUR.io.disconnect();
   const tab = {set: "sets", mon: "dex"}[r.kind] || r.kind;
@@ -463,21 +461,23 @@ function viewMon(n, sub) {
   };
 }
 let searchText = "";
+const TRY = ["grovyle leaf", "lycanroc illustration rare", "charizard alt art", "eeveelution SIR", "gengar 1st edition", "pikachu under $5"];
 function viewSearch() {
   setTitle("Search", "Every card in every set");
-  cardList({base: D.cards, kind: "search", placeholder: "Card, number or set", showSet: () => true, search: true});
+  cardList({base: D.cards, kind: "search", placeholder: "Name, type, rarity…", showSet: () => true, search: true});
+  setTimeout(Search.warm, 60);
   const input = $(".tools input");
   if (!input.value && !matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
 function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false}) {
   const sorts = SORTS[kind];
-  const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", rar: [], own: "",
+  const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", off: [], rar: [], own: "",
     sort: sorts.some(([v]) => v === store.get("sort." + kind)) ? store.get("sort." + kind) : sorts[0][0]};
   main.innerHTML = `${hero}<div class="tools">
       <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${sorts.map(([v, t]) =>
         `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-      <div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
+      <div class="chips small hidden" id="read"></div><div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
     <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>`;
   const rep = isRep || (c => c.of >= 0);
   let tog = [];
@@ -497,14 +497,20 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   CUR.progress = progressLine;
   const update = () => {
     const okV = c => !filters || OPT.variants || !c.v, okN = c => !filters || OPT.ntl || !c.ntl, okR = c => !filters || OPT.reprints || !rep(c);
-    const okJ = c => !search || OPT.japan || !c.set.jp;
-    const words = fold(f.q).split(/\s+/).filter(Boolean);
-    const idle = search && !words.length && !f.rar.length;
-    // the toggles and their counts, for what's here
-    const opts = [["variants", "Variants", base.filter(c => c.v && okN(c) && okR(c)).length],
-                  ["reprints", "Reprints", base.filter(c => rep(c) && okV(c) && okN(c)).length],
-                  ["ntl", "Not legal", base.filter(c => c.ntl && okV(c) && okR(c)).length],
-                  ["japan", "Other languages", search ? base.filter(c => c.set.jp).length : 0]].filter(o => filters && o[2]);
+    // what was typed means (search.js), and how each part of it was read:
+    // tap one to have it be just a word
+    const found = f.q.trim() ? Search.find(f.q, base, new Set(f.off)) : null;
+    f.off = found ? found.phrases.filter(p => !p.on).map(p => p.label) : [];
+    $("#read").innerHTML = (found?.phrases || []).map(p => `<button class="chip read ${p.on ? "on" : ""}" data-read="${esc(p.label)}" aria-pressed="${p.on}">${esc(p.label)}</button>`).join("");
+    $("#read").classList.toggle("hidden", !found?.phrases.length);
+    const okJ = c => !search || OPT.japan || !c.set.jp || !!found?.lang;
+    const idle = search && !found && !f.rar.length;
+    // the toggles and their counts, for what's here (of what's found, in Search)
+    const pool = search && found ? found.list : base;
+    const opts = [["variants", "Variants", pool.filter(c => c.v && okN(c) && okR(c) && okJ(c)).length],
+                  ["reprints", "Reprints", pool.filter(c => rep(c) && okV(c) && okN(c) && okJ(c)).length],
+                  ["ntl", "Not legal", pool.filter(c => c.ntl && okV(c) && okR(c) && okJ(c)).length],
+                  ["japan", "Other languages", search ? pool.filter(c => c.set.jp && okV(c) && okN(c) && okR(c)).length : 0]].filter(o => filters && (o[2] || (search && OPT[o[0]])));
     let list = tog = base.filter(c => okV(c) && okN(c) && okR(c) && okJ(c));
     if (kind === "set") drawSetGraph(tog);
     // which language, among the ones that aren't in English
@@ -518,14 +524,21 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
       `<button class="chip ${f.own === k ? "on" : ""}" data-ownf="${k}">${t}<span class="n"></span></button>`).join("") : "";
     $("#opts").innerHTML = langChips + ownChips + opts.map(([k, t, n]) => `<button class="chip opt ${OPT[k] ? "on" : ""}" data-opt="${k}">${t}<span class="n">${n.toLocaleString()}</span></button>`).join("");
     $("#opts").classList.toggle("hidden", !$("#opts").innerHTML);
-    if (words.length) {
-      // the cards whose name has every word, when there are some ("charizard
-      // ex" means the ex cards, not every Charizard from an EX-era set);
-      // otherwise the words can be in the number, set or rarity too
-      // (a number, like "pikachu 151", can be the set or card number)
-      const named = list.filter(c => { const n = nameHay(c), h = hay(c); return words.every(w => (/^\d+$/.test(w) ? h : n).includes(w)); });
-      list = named.length ? named : list.filter(c => { const h = hay(c); return words.every(w => h.includes(w)); });
+    let hid = "";
+    if (found) {
+      const its = new Set(found.list), all = list;
+      list = list.filter(c => its.has(c));
+      // all of them are ones that are switched off: show them anyway
+      if (!list.length && its.size && !f.lang) {
+        list = all.length === base.length ? [] : found.list;
+        const why = [[c => !okV(c), "variants"], [c => !okR(c), "reprints"], [c => !okN(c), "not tournament legal"], [c => !okJ(c), "in other languages"]].filter(([no]) => list.some(no)).map(([, t]) => t);
+        if (list.length) hid = `Only found among the cards that are ${why.join(" or ")}.`;
+      }
     }
+    // a version was asked for, like reverse holo: it's the one shown and priced
+    const ver = c => found?.fin && kind !== "col" && c.fin ? finOf(c, c.fin.map(([k]) => k).find(k => found.fin.includes(k))) : "";
+    const cost = c => ver(c) ? c.fin.find(([k]) => k === ver(c))[1] : c.p;
+    CUR.ver = ver;
     const counts = new Map();
     for (const c of list) counts.set(c.r, (counts.get(c.r) || 0) + 1);
     const rars = [...counts.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
@@ -537,8 +550,8 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     if (f.own) list = list.filter(c => !!owned(c) === (f.own === "have"));
     const value = new Map(kind === "col" ? list.map(c => [c, worth(c, copiesHere(c))]) : []);
     const by = {
-      pd: (a, b) => (b.p ?? -1) - (a.p ?? -1),
-      pa: (a, b) => (a.p ?? 1e9) - (b.p ?? 1e9),
+      pd: (a, b) => (cost(b) ?? -1) - (cost(a) ?? -1),
+      pa: (a, b) => (cost(a) ?? 1e9) - (cost(b) ?? 1e9),
       name: (a, b) => a.name.localeCompare(b.name) || a.i - b.i,
       vd: (a, b) => value.get(b) - value.get(a),
       add: (a, b) => COL.order.get(a.key) - COL.order.get(b.key),
@@ -548,11 +561,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     else if (f.sort === "new") list = [...list].reverse();
     // search: the Pokémon whose name it is, to jump to their page
     if (search) {
-      const q = fold(f.q.trim());
-      const hits = q.length >= 2 ? [...D.mons.values()].filter(m => {
-        const n = fold(m.name);
-        return m.count && (n.includes(q) || q.startsWith(n + " ") || q.endsWith(" " + n));
-      }).slice(0, 12) : [];
+      const hits = (found?.mons || []).filter(m => m.count).slice(0, 12);
       $("#monhits").innerHTML = hits.map(m => `<a class="mon" href="#/mon/${m.n}"><img src="${sprite(m.n)}" alt="" loading="lazy">${esc(m.name)}<span>${m.count}</span></a>`).join("");
       $("#monhits").classList.toggle("hidden", !hits.length);
     }
@@ -560,13 +569,16 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     CUR.shown = list;
     // on the Collection page, every copy you have
     const n = kind === "col" ? list.reduce((t, c) => t + copiesHere(c).length, 0) : list.length;
-    const total = list.reduce((t, c) => t + (kind === "col" ? value.get(c) : c.p || 0), 0);
-    $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · ${money(total)} total` : "";
+    const total = list.reduce((t, c) => t + (kind === "col" ? value.get(c) : cost(c) || 0), 0);
+    const read = found && list.length ? [...found.fixed.map(([typed, w]) => `Showing <b>${esc(w)}</b> for “${esc(typed)}”.`),
+      ...(found.without ? [`None are “${esc(found.without)}” too, so these are without it.`] : []), ...(hid ? [hid] : [])] : [];
+    $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · ${money(total)} total${read.map(t => `<div class="read">${t}</div>`).join("")}` : "";
     progressLine();
     $("#grid").innerHTML = "";
     CUR.drawn = 0;
-    CUR.tile = c => tile(c, subOf ? subOf(c) : showSet(c) ? c.set.name : short(c.r));
-    if (idle) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">Type a card's name, number or set. Or pick a rarity above to see every one, like every SIR by price.</div>`;
+    CUR.tile = c => tile(c, `${ver(c) ? `${FIN[ver(c)][1]} · ` : ""}${subOf ? subOf(c) : showSet(c) ? c.set.name : short(c.r)}`, ver(c));
+    if (idle) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">Say it how you would: a name with a type, a rarity, a set, an era, a number, a price. Spelling doesn't have to be right.
+      <div class="try">${TRY.map(t => `<button class="chip" data-try="${esc(t)}">${esc(t)}</button>`).join("")}</div>Or pick a rarity above to see every one.</div>`;
     else if (!list.length) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">${!base.length ? empty : f.own === "need" && tog.length && tog.every(owned) ? "You have every one. Nice." : "No cards match."}</div>`;
     else drawMore();
   };
@@ -574,6 +586,12 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   let t = 0;
   wireSearch(v => { f.q = v; if (search) searchText = v; clearTimeout(t); t = setTimeout(update, search ? 120 : 40); });
   $(".tools select").onchange = e => { f.sort = e.target.value; store.set("sort." + kind, f.sort); update(); window.scrollTo(0, scrollTop()); };
+  $("#read").onclick = e => {
+    const b = e.target.closest("[data-read]"), l = b?.dataset.read;
+    if (!b) return;
+    f.off = f.off.includes(l) ? f.off.filter(x => x !== l) : [...f.off, l];
+    update();
+  };
   $("#rar").onclick = e => {
     const b = e.target.closest("[data-rar]");
     if (!b) return;
@@ -592,6 +610,8 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     OPT[b.dataset.opt] = !OPT[b.dataset.opt]; store.set("opts", OPT); update();
   };
   $("#grid").onclick = e => {
+    const say = e.target.closest("[data-try]");
+    if (say) { const input = $(".tools input"); input.value = say.dataset.try; input.dispatchEvent(new Event("input")); return; }
     const b = e.target.closest("[data-i]");
     if (!b) return;
     const c = D.cards[+b.dataset.i];
@@ -601,13 +621,13 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
       b.classList.toggle("picked", SEL.ids.has(c.i));
       return drawSelBar();
     }
-    if (e.target.closest(".own") && !owned(c)) return addCard(c);
+    if (e.target.closest(".own") && !owned(c)) return addCard(c, undefined, CUR.ver?.(c));
     // a second tap on the same card soon after: mark it owned instead of
     // opening it, so a single tap waits a moment to see if another comes
     if (TAP.i === c.i && TAP.t) { clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1; return markOwned(c); }
     clearTimeout(TAP.t);
     TAP.i = c.i;
-    TAP.t = setTimeout(() => { TAP.t = 0; TAP.i = -1; openCard(c); }, 260);
+    TAP.t = setTimeout(() => { TAP.t = 0; TAP.i = -1; openCard(c, CUR.ver?.(c)); }, 260);
   };
   CUR.io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) drawMore(); }, {rootMargin: "900px"});
   CUR.io.observe($("#more"));
@@ -617,7 +637,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
 const TAP = {i: -1, t: 0};
 function markOwned(c) {
   if (owned(c)) return toast(`You already have ${c.name}`);
-  addCard(c);
+  addCard(c, undefined, CUR.ver?.(c));
   $(`#grid [data-i="${c.i}"]`)?.classList.add("pop");
 }
 // The reverse holos of these sets have the set's logo stamped on the picture,
@@ -2182,7 +2202,9 @@ function closeCard() {
 }
 function stepCard(d) {
   const i = CUR.shown.indexOf(sheetCard), next = CUR.shown[i + d];
-  if (i >= 0 && next) location.replace(`#${CUR.path}?c=${next.id}`);
+  if (i < 0 || !next) return;
+  openFin = CUR.ver?.(next) || "";
+  location.replace(`#${CUR.path}?c=${next.id}`);
 }
 function syncSheet(id) {
   const c = id && D.byId.get(+id);
