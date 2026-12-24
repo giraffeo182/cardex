@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.34.0",
+      "date": "2026-12-24",
+      "title": "The scanner knows the trainer kits",
+      "notes": [
+        "The camera recognizes the cards that just got their pictures: the XY Trainer Kits Latias & Latios and Bisharp & Wigglytuff, and the Sun & Moon kit Lycanroc & Alolan Raichu.",
+        "Many of them have the same picture as a card from a regular set, like Grovyle 18/30 and Grovyle 7/160. The scanner now reads the number at the bottom to tell which one you have.",
+        "When the number is too blurry to read, the regular set's card comes first and the kit's is usually in the list with it. Kit energies are the hardest to tell apart, so check the number on those.",
+        "Your phone gets the new scanner file by itself the next time you scan with a signal, once the card data has been updated."
+      ]
+    },
+    {
       "version": "2.33.0",
       "date": "2026-12-24",
       "title": "Pictures for the cards that had none",

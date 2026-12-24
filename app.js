@@ -528,7 +528,7 @@ async function tryFetch(url, opts) {
   } catch (e) { if (n === 3) throw e; await pause(1500 * (n + 1)); }
 }
 const saveData = quiet => offJob("data", D.sets.length + 64 + 2, 0, async job => {
-  const cache = await openCache(), prices = D.raw.prices, cards = D.cards.length;
+  const cache = await openCache(), prices = D.raw.prices, scans = scanRev();
   if (!cache) throw {say: "This browser won't let Cardex save files."};
   const get = async url => {
     const {status, buf} = await tryFetch(url, {cache: "no-cache"});
@@ -542,7 +542,7 @@ const saveData = quiet => offJob("data", D.sets.length + 64 + 2, 0, async job =>
     return !!buf;
   };
   const sets = [...D.sets].sort((a, b) => !!a.jp - !!b.jp).map(s => s.slug);
-  const work = [async () => { if (await keep("scan2.bin")) store.set("scanCards", cards); },
+  const work = [async () => { if (await keep("scan2.bin")) store.set("scanCards", scans); },
     async () => { for (const f of ["signed.bin", ...new Set([...UNSTAMP.values()].map(([slug]) => `stamped/un-${slug}.webp`))]) await get(f); },   // sw.js keeps these
     ...Array.from({length: 64}, (_, n) => () => keep(`stamps/${n}.bin`)),
     ...sets.map(g => async () => {
@@ -1911,14 +1911,17 @@ function setCond(k, of = "") {
   CAM.cond = k; CAM.condFor = of; CAM.condUsed = false;
   if ($("#addas")) $("#addas").innerHTML = condPicks("data-as", k);
 }
+// which scan2.bin goes with this card data. It changes with the cards, and when it's
+// learned some that had no picture before. 0: there wasn't one this time
+const scanRev = () => D.raw.scan === 0 ? 0 : D.raw.scan ? `${D.cards.length}-${D.raw.scan}` : D.cards.length;
 function scanner() {
   if (CAM.ready) return CAM.ready;
   return CAM.ready = (async () => {
-    const url = DATA + "scan2.bin", cache = await openCache(), rev = D.cards.length, saved = cache && await cache.match(url);
+    const url = DATA + "scan2.bin", cache = await openCache(), rev = scanRev(), saved = cache && await cache.match(url);
     let buf = null;
     cache?.delete(DATA + "scan.bin").catch(() => {});       // the one before 2.2
-    // 4 MB, so it's only fetched again when there are new cards
-    if (saved && store.get("scanCards", 0) === rev) buf = await saved.arrayBuffer();
+    // 4 MB, so it's only fetched again when it knows more
+    if (saved && (!rev || store.get("scanCards", 0) === rev)) buf = await saved.arrayBuffer();
     else buf = await dataFile(url, 8e3, () => store.set("scanCards", rev));
     if (!buf) throw new Error("HTTP 404");
     CAM.worker = new Worker("scan.js");
@@ -2086,6 +2089,24 @@ async function numbersIn(img, at, hits, sideways) {
   if (new Set(cards.map(c => c.num)).size < 2) return [];
   const foot = cutOut(img, at, [-.03, .86, 1.03, 1.03], 900);
   return foot ? (await askWorker({foot, nums: cards.map(c => c.num)}, [foot.rgba.buffer])).fits.map((v, i) => [cards[i].id, v]) : [];
+}
+// A trainer kit's cards have the pictures of ordinary ones, and the number along
+// the bottom says which it is: "18/30" or "7/160". -> what tellTwins() in scan.js
+// says of old ones, or nothing when it can't be read (in tests with 215 sharp
+// pictures and as many blurry ones: 200 were, 197 of them right)
+const inKit = c => c.set.slug.includes("-trainer-kit-"), READS = -5;
+async function kitNumber(img, at, hits, sideways) {
+  const first = hits[0] && D.byId.get(hits[0][0]);
+  if (!first || sideways) return [];
+  const cards = hits.filter(([, s]) => s > hits[0][1] - .12).map(([id]) => D.byId.get(id))
+    .filter(c => c && !c.set.jp && plainName(c) === plainName(first) && /^\d+\/\d+$/.test(c.num));
+  if (!cards.some(inKit) || new Set(cards.map(c => c.num)).size < 2) return [];
+  const foot = cutOut(img, at, [-.03, .86, 1.03, 1.03], 900);
+  if (!foot) return [];
+  const {fits} = await askWorker({foot, nums: cards.map(c => c.num)}, [foot.rgba.buffer]), most = Math.max(...fits), n = fits.indexOf(most);
+  if (!(most > READS) || most === Math.min(...fits)) return [];
+  // the lower id first, so it's the same pair whichever of the two it is
+  return cards.map((c, i) => c.id < cards[n].id ? [c.id, cards[n].id, most - fits[i], 1] : [cards[n].id, c.id, fits[i] - most, 1]).filter(([a, b]) => a !== b);
 }
 // inJapanese(), with how well the numbers fit over how alike they are
 function byNumber(hits) {
@@ -2362,6 +2383,7 @@ async function oneLook(video, here) {
     if (here() && (!clear || often)) tongue = await tongueIn(video, at).catch(() => null);
     const says = tongue || known?.v;
     if (here() && says && says[0] < Math.log(.9) && (other || !(CAM.nums.n > 4) || often)) nums = await numbersIn(video, at, got.hits, got.sideways).catch(() => []);
+    if (here() && !(says && says[0] < Math.log(.1))) got.told.push(...await kitNumber(video, at, got.hits, got.sideways).catch(() => []));
   }
   if (!here()) return;
   stampsFor(got.hits);
@@ -2448,8 +2470,8 @@ function sawCards(hits, asked, told = [], finish = null, signed = [], slab, tong
   const twins = new Map();
   for (const [a, b, v, twin] of CAM.told.values()) if (twin) for (const [id, by] of [[a, -v], [b, v]]) twins.set(id, Math.min(by, twins.get(id) ?? 9));
   const parent = c => c?.of >= 0 && twins.has(D.cards[c.of]?.id) ? D.cards[c.of].id : 0;
-  // of cards that look the same, the plain one before its variants and reprints
-  const order = ([id, s]) => { const c = D.byId.get(id); return s - (c.v ? .006 : 0) - (parent(c) ? .03 : c.of >= 0 ? .006 : 0) - (c.ntl ? .01 : 0); };
+  // of cards that look the same, the plain one before its variants and reprints, and a trainer kit's
+  const order = ([id, s]) => { const c = D.byId.get(id); return s - (c.v ? .006 : 0) - (parent(c) ? .03 : c.of >= 0 ? .006 : 0) - (c.ntl || inKit(c) ? .01 : 0); };
   const seen = new Map([...CAM.score].filter(([id]) => D.byId.has(id))), out = new Map();
   for (const [a, b, v] of CAM.told.values()) if (Math.abs(v) > TOLD) out.set(v > 0 ? a : b, v > 0 ? b : a);
   for (const [lost, won] of out) if (seen.has(lost) && !seen.has(won) && !out.has(won) && D.byId.has(won)) seen.set(won, seen.get(lost));
@@ -2680,6 +2702,7 @@ async function scanPicture(cv, shown, sizes, full, x0, y0, k) {
         const c = sawTongue(tongue, true)?.[0] === "Japanese" && D.byId.get(byNumber(its)[0]?.[0]), ask = asksFor(c);
         if (ask && here()) finish = {c, ...(await closest(ask).catch(() => null))?.finish};
       }
+      if (here() && !(tongue && tongue[0] < Math.log(.1))) told.push(...await kitNumber(full, at, [...all].sort((a, b) => b[1] - a[1]), sideways).catch(() => []));
     }
     if (!here()) return;
     camMsg(again);
