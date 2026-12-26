@@ -3370,7 +3370,9 @@ function drawSheet(c) {
         ${base ? `<div class="note">Reprint of <a href="#/set/${esc(base.set.slug)}?c=${base.id}" style="text-decoration:underline">${esc(base.name)} ${esc(base.num)}</a> from ${esc(base.set.name)}</div>` : ""}
         ${c.ntl ? `<div class="note">Not tournament legal</div>` : ""}
         ${c.x ? `<div class="note">Only printed in ${esc(new Intl.ListFormat("en").format(c.x.l))}</div>` : s.jp ? `<div class="note">${c.only ? "Japanese. Never printed in English" : "Japanese"}</div>` : ""}
-        <div id="price">${priceBox(c)}</div>
+        <div id="price">${priceTop(c)}</div>
+        <div class="graph" id="cardgraph"></div>
+        <div id="prices">${priceBox(c)}</div>
         <div class="links shops">
           <a class="btn" id="pc" href="${esc(pcUrl(c))}" target="_blank" rel="noopener">PriceCharting ↗</a>
           <a class="btn" id="ebay" href="${esc(ebayUrl(c))}" target="_blank" rel="noopener">eBay sold ↗</a>
@@ -3383,7 +3385,6 @@ function drawSheet(c) {
         <div id="photos">${photosBox(c)}</div>
         <div id="ebaysales">${ebayBox(c)}</div>
         <div id="sales"></div>
-        <div class="graph" id="cardgraph"></div>
         <div id="conds"><div class="note">Loading sales and prices by condition…</div></div>
         ${mons.length ? `<div class="monrow">${mons.map(m => `<a class="mon" href="#/mon/${m.n}"><img src="${sprite(m.n)}" alt="">${esc(m.name)}<span>${m.count}</span></a>`).join("")}</div>` : ""}
         ${D.pictured.has(c.i) ? `<div class="note">Also in the picture</div><div class="monrow tight">${D.pictured.get(c.i).map(x => [D.mons.get(x.n), x.note]).filter(([m]) => m).map(([m, note]) =>
@@ -3407,14 +3408,24 @@ const verTabs = c => !(c.fin?.length > 1) ? "" : `<div class="vtabs" role="group
 const sheetLine = c => esc([c.set.name, c.fin?.length > 1 ? verName(c) : ""].filter(Boolean).join(" · "));
 const subLine = c => [c.num, c.r || "No rarity", c.v, c.fin?.length > 1 ? verName(c) + (isStamped(c) ? ", stamped" : "") : ""].filter(Boolean).map(esc).join(" · ");
 // the big price, for the condition picked
-function priceBox(c) {
+// what it's worth, in big: the graph goes right under it, and priceBox() after that
+function priceTop(c) {
   const {p, est} = condPrice(c, sheetCond, undefined, sheetFin), name = CONDS.find(([k]) => k === sheetCond)[1];
-  if (p == null && sheetFin) return `<div class="price"><b>—</b><span class="muted">no sales of the ${FIN[sheetFin][1]} yet</span></div>${askLine(c)}${ebayLine(c)}${lastLine(c)}`;
-  if (p == null) return `<div class="price"><b>—</b><span class="muted">${c.x ? "no price found for it yet" : "no sales or listings on TCGplayer"}</span></div>${askLine(c)}${ebayLine(c)}${myPriceBox(c)}`;
+  if (p == null && sheetFin) return `<div class="price"><b>—</b><span class="muted">no sales of the ${FIN[sheetFin][1]} yet</span></div>`;
+  if (p == null) return `<div class="price"><b>—</b><span class="muted">${c.x ? "no price found for it yet" : "no sales or listings on TCGplayer"}</span></div>`;
   const why = sheetFin ? (est ? "estimated" : "") : c.k === 4 && sheetCond === "NM" ? `${c.x.shop}, ${day(c.x.at)}` : sheetCond === "NM" || c.k === 3 || c.k === 5 ? KIND[c.k] : est ? "estimated" : "";
-  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "TCGplayer market price"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>${askLine(c, p)}${ebayLine(c)}${lastLine(c)}
+  return `<div class="price"><b>${est ? "~" : ""}${money(p)}</b><span class="muted">${why || "TCGplayer market price"}${c.k === 3 && !sheetFin ? "" : `, ${name}`}</span></div>`;
+}
+function priceBox(c) {
+  const {p} = condPrice(c, sheetCond, undefined, sheetFin);
+  if (p == null) return `${askLine(c)}${ebayLine(c)}${sheetFin ? lastLine(c) : myPriceBox(c)}`;
+  return `${askLine(c, p)}${ebayLine(c)}${lastLine(c)}
     ${condPicks("data-cond", sheetCond)}
     ${c.k === 5 ? myPriceBox(c) : ""}`;
+}
+function drawPrice(c) {
+  $("#price").innerHTML = priceTop(c);
+  $("#prices").innerHTML = priceBox(c);
 }
 // the cheapest copy for sale of the version and condition picked: {p, ship, n: how
 // many there are, when that's known, near: it's for Lightly Played or better}
@@ -3439,7 +3450,7 @@ function showConds(c, p) {
   $("#photos").innerHTML = photosBox(c);
   if ($("#tcg")) $("#tcg").href = tcgUrl(c);
   $("#conds").innerHTML = condTable(c, p);
-  if (document.activeElement?.id !== "myprice") $("#price").innerHTML = priceBox(c);
+  if (document.activeElement?.id !== "myprice") drawPrice(c);
   if (owned(c) && !document.activeElement?.matches("#ownbox *")) $("#ownbox").innerHTML = ownBox(c);
 }
 // the page there, for the version and condition picked: without them its prices
@@ -3457,7 +3468,7 @@ const drawnNote = c => c.own ? "" : c.like ? "There's no picture of this one. Th
 function drawPicked(c) {
   $("#stamp").innerHTML = stampOn(c, sheetFin);
   $("#drawn").innerHTML = drawnNote(c);
-  $("#price").innerHTML = priceBox(c);
+  drawPrice(c);
   $("#wishbox").innerHTML = wishBox(c);
   $("#vers").innerHTML = verTabs(c);
   $("#sheetset").innerHTML = sheetLine(c);
@@ -3702,7 +3713,7 @@ async function loadEbay(c, asked) {
   }
   if (EB.busy) { if (EB.busy !== key) await EB.job; if (!here() || EB.busy) return; }
   EB.busy = key;
-  const draw = () => { if (sheetCard !== c) return; $("#ebaysales").innerHTML = ebayBox(c); if (document.activeElement?.id !== "myprice") $("#price").innerHTML = priceBox(c); };
+  const draw = () => { if (sheetCard !== c) return; $("#ebaysales").innerHTML = ebayBox(c); if (document.activeElement?.id !== "myprice") drawPrice(c); };
   draw();
   await (EB.job = (async () => {
     try {
@@ -3832,7 +3843,7 @@ sheet.addEventListener("change", e => {
     const v = typed();
     if (v > 0) COL.data.prices[c.key] = v; else delete COL.data.prices[c.key];
     colPersist(); applyMyPrices(); colChanged([c]);
-    $("#price").innerHTML = priceBox(c);
+    drawPrice(c);
     return condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
   }
   if (!have) return;

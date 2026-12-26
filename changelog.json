@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.40.1",
+      "date": "2026-12-26",
+      "title": "A card's graph is right under its price",
+      "notes": [
+        "The graph of what a card's been worth is now directly under the big price on its page, not down past the listings and sales."
+      ]
+    },
+    {
       "version": "2.40.0",
       "date": "2026-12-26",
       "title": "Go back in time in a set or watchlist",
