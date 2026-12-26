@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.45.0",
+      "date": "2026-12-26",
+      "title": "Search, sort and filter on one line",
+      "notes": [
+        "Everywhere cards are listed, the search, the sort and a new Filter dropdown are on one line. Tick as many rarities as you like, and the cards change as you go.",
+        "Have and Need, Variants, Reprints, languages and eras are in the dropdown too, and you can pick more than one language or era. The number on the button is how many filters are on.",
+        "On the Collection page the Your cards heading is gone, and Select is next to the number of cards.",
+        "Changing the sort or filter no longer jumps to the top of the page."
+      ]
+    },
+    {
       "version": "2.44.0",
       "date": "2026-12-26",
       "title": "Watchlists match your collection",

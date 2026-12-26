@@ -75,7 +75,29 @@ main { padding-bottom: calc(var(--bot) + 76px); }
 .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; height: 100%; font-size: 16px; }
 .search input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .search .clear { color: var(--faint); width: 26px; height: 26px; display: grid; place-items: center; }
-select.sort { flex: none; width: 128px; min-width: 0; text-overflow: ellipsis; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); padding: 0 10px; font-size: 14px; }
+.search input { text-overflow: ellipsis; }
+.search input::placeholder { font-size: 14px; text-overflow: ellipsis; }
+select.sort, .fbtn { flex: none; height: 40px; border-radius: 12px; border: 1px solid var(--line); font-size: 13.5px; cursor: pointer; }
+select.sort { width: 106px; min-width: 0; text-overflow: ellipsis; padding: 0 22px 0 10px; color: var(--text); }
+.fbtn { display: flex; align-items: center; gap: 5px; padding: 0 25px 0 10px; }
+.fbtn b { font-size: 12px; min-width: 18px; padding: 1px 4px; border-radius: 9px; background: var(--accent-ink); color: var(--accent); text-align: center; }
+.fbtn b:empty { display: none; }
+.fbtn:disabled { opacity: .5; }
+select.sort, .fbtn, .pfs select.chip { appearance: none; -webkit-appearance: none; background-color: var(--panel);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-size: 5px 5px; background-position: right 14px center, right 9px center; background-repeat: no-repeat; }
+.fbtn.on { background-color: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+@media (max-width: 345px) { .row { gap: 6px; } select.sort { width: 92px; } }
+/* the filter, under its button */
+.fpanel { position: absolute; top: 56px; right: 12px; z-index: 5; width: min(290px, calc(100% - 24px)); overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 36px rgba(0, 0, 0, .35); }
+.fh { padding: 12px 14px 4px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.fopt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 14px; font-size: 14.5px; }
+.fopt:active { background: var(--panel2); }
+.fopt i { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border: 1.5px solid var(--faint); border-radius: 6px; }
+.fopt i svg { width: 14px; height: 14px; visibility: hidden; color: var(--accent-ink); }
+.fopt.on i { background: var(--accent); border-color: var(--accent); } .fopt.on i svg { visibility: visible; }
+.fopt span { min-width: 0; } .fopt .n { margin-left: auto; font-size: 12.5px; color: var(--faint); }
+.fend { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 12px; background: var(--panel); border-top: 1px solid var(--line); }
+.fend .btn { flex: 1; justify-content: center; text-align: center; } .fend .primary { flex: 2; } .fend .btn:disabled { opacity: .45; }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding: 0 12px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 13px; white-space: nowrap; }
@@ -428,17 +450,17 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 /* ---- portfolios */
 .pfs { display: flex; gap: 6px; padding: 12px 12px 4px; }
 .pfs .chip { height: 36px; }
-.pfs select.chip { appearance: none; -webkit-appearance: none; flex: 1 1 0; min-width: 0; padding-right: 24px; color: var(--text); text-overflow: ellipsis; overflow: hidden; cursor: pointer;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-size: 5px 5px; background-position: right 15px center, right 10px center; background-repeat: no-repeat; }
-.pfs select.chip.on { color: var(--accent-ink); }
+.pfs select.chip { flex: 1 1 0; min-width: 0; padding-right: 24px; color: var(--text); text-overflow: ellipsis; overflow: hidden; cursor: pointer; }
+.pfs select.chip.on { background-color: var(--accent); color: var(--accent-ink); }
 .pfs option { background: var(--panel); color: var(--text); font-weight: 400; }
 .wishrow { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .wishrow > span { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .wishrow > span svg { width: 16px; height: 16px; }
 .wishrow .chips { padding: 0; }
 .pftools { padding: 0 12px; margin-top: 12px; }
-.sechead { display: flex; justify-content: space-between; align-items: end; padding-right: 12px; }
-.sechead .btn { height: 34px; padding: 0 12px; font-size: 13px; }
+.cbar { display: flex; justify-content: space-between; align-items: center; }
+.cbar .count { flex: 1; min-width: 0; }
+.cbar .btn { flex: none; height: 32px; padding: 0 12px; margin: 0 12px 8px 0; font-size: 13px; }
 .card.picked .art { outline: 3px solid var(--accent); outline-offset: 2px; }
 .selbar { position: fixed; left: 0; right: 0; bottom: calc(var(--bot) + 60px); z-index: 29; padding: 12px 0; display: grid; gap: 8px; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0, 0, 0, .25); font-size: 14px; }
 .selbar b { padding: 0 14px; }

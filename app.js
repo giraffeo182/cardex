@@ -57,7 +57,7 @@ const ICON = {
   check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
 };
 
-// Rarities in the order a collector climbs them, for the filter chips; the
+// Rarities in the order a collector climbs them, for the filter; the
 // long ones get their usual short names
 const RANK = ["Common", "Uncommon", "Rare", "Holo Rare", "Rare BREAK", "Rare Ace", "Prism Rare", "Double Rare", "Ultra Rare",
   "ACE SPEC Rare", "Radiant Rare", "Amazing Rare", "Shiny Rare", "Shiny Holo Rare", "Shiny Ultra Rare", "Illustration Rare",
@@ -344,15 +344,17 @@ function route() {
 }
 function rerender() {
   remember();
-  const path = CUR.path, then = CUR.then;
+  const path = CUR.path, then = CUR.then, open = filterOpen();
   CUR.path = null;
   draw(parseHash());
   if (path === CUR.path) CUR.then = then;        // (its graph, drawn in a moment, puts the cards back on it)
   if (path !== CUR.path) return;
+  if (open) openFilter(true);
   syncSheet(parseHash().card);
 }
 function draw(r) {
   endArrange();
+  main.style.minHeight = "";
   CUR.path = r.path; CUR.kind = r.kind; CUR.shown = []; CUR.drawn = 0; CUR.f = null;
   CUR.progress = null; CUR.tile = null; CUR.ver = null; CUR.arrange = null; CUR.then = ""; CUR.past = null; main.onclick = null;
   clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1;
@@ -964,22 +966,30 @@ function viewSearch() {
   if (!input.value && !matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
-function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false, eras = false, wish = null, arrange = null, tail = ""}) {
+function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false, eras = false, wish = null, arrange = null, act = "", tail = ""}) {
   const every = base, world = search || eras;
   // a watchlist keeps its own sort, and so does a set you've put in an order of your own
   const sorts = () => [...(arrange?.order() ? [["own", "My order"]] : []), ...SORTS[kind]], known = v => [...sorts(), ...MOVES].some(([k]) => k === v);
   const sortKey = () => arrange && (wish || arrange.order()) ? `sort.${kind}.${arrange.id}` : "sort." + kind;
   let sorted = l => [...l];
-  const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", off: [], rar: [], own: "",
+  const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", off: [], rar: [], langs: [], eras: [], own: "",
     sort: [store.get(sortKey()), arrange?.sort, store.get("sort." + kind), [...sorts(), ...MOVES].find(([k]) => k !== "own")[0]].find(known)};
   if (!known(f.sort)) f.sort = [...SORTS[kind], ...MOVES][0][0];
   const option = ([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`;
   const options = () => `${sorts().map(option).join("")}<optgroup label="Price change">${MOVES.map(option).join("")}</optgroup>`;
-  main.innerHTML = `${hero}<div class="tools">
-      <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${options()}</select></div>
-      <div class="then hidden" id="then"></div><div class="chips small hidden" id="moves"></div>${eras ? `<div class="chips" id="eras"></div>` : ""}
-      <div class="chips small hidden" id="read"></div><div class="chips hidden" id="langs"></div><div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
-    <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>${tail}`;
+  // one line: the search, the sort and the filter, which opens under it
+  main.innerHTML = `${hero}<div id="toolsat"></div><div class="tools">
+      <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${options()}</select><button class="fbtn" id="fbtn" aria-expanded="false" aria-controls="fpanel">Filter<b id="fn"></b></button></div>
+      <div class="fpanel hidden" id="fpanel" role="group" aria-label="Filter">${["eras", "rar", "ownf", "langs", "opts"].map(id => `<div class="fsec" id="${id}"></div>`).join("")}
+        <div class="fend"><button class="btn" data-fclear>Clear</button><button class="btn primary" data-fdone>Done</button></div></div>
+      <div class="then hidden" id="then"></div><div class="chips small hidden" id="moves"></div><div class="chips small hidden" id="read"></div></div>
+    <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="cbar"><div class="count" id="count"></div>${act}</div><div class="grid" id="grid"></div><div class="more" id="more"></div>${tail}`;
+  // a part of the filter: [value, name, picked, how many] each, as many picked as you like
+  const picks = (id, title, attr, rows) => {
+    $("#" + id).innerHTML = rows.length ? `<div class="fh">${title}</div>${rows.map(([v, t, on, n]) =>
+      `<button class="fopt ${on ? "on" : ""}" role="checkbox" aria-checked="${!!on}" ${attr}="${esc(v)}"><i>${ICON.check}</i><span>${esc(t)}</span><span class="n">${n == null ? "" : n.toLocaleString()}</span></button>`).join("")}` : "";
+  };
+  let eraN = null;
   const rep = isRep || (c => c.of >= 0);
   let tog = [];
   // how much of this set or Pokémon you have, and the Have / Need chips' counts
@@ -1006,9 +1016,10 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     $("#moves").classList.toggle("hidden", !move);
     if (eras) {
       const all = D.eras.filter(e => e.sets.some(i => !D.sets[i].ww)).map(e => e.name);
-      if (!all.includes(f.era)) f.era = "";
-      base = f.era ? every.filter(c => c.set.era === f.era) : every;
-      $("#eras").innerHTML = ["", ...all].map(e => `<button class="chip ${f.era === e ? "on" : ""}" data-era="${esc(e)}">${esc(e || "All cards")}</button>`).join("");
+      if (!eraN) { eraN = new Map(); for (const c of every) eraN.set(c.set.era, (eraN.get(c.set.era) || 0) + 1); }
+      f.eras = f.eras.filter(e => all.includes(e));
+      base = f.eras.length ? every.filter(c => f.eras.includes(c.set.era)) : every;
+      picks("eras", "Era", "data-era", all.map(e => [e, e, f.eras.includes(e), eraN.get(e) || 0]));
     }
     // what was typed means (search.js), and how each part of it was read:
     // tap one to have it be just a word
@@ -1019,34 +1030,30 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     // (asked for by name, like "staff", the ones that are switched off are let in)
     const lets = k => world && !!found?.lets.includes(k);
     const okV = c => !filters || OPT.variants || !c.v || lets("V"), okN = c => !filters || OPT.ntl || !c.ntl || lets("N"), okR = c => !filters || OPT.reprints || !rep(c) || lets("R");
-    const okJ = c => !world || OPT.japan || !!f.era || !c.set.jp || lets("J");
+    const okJ = c => !world || OPT.japan || !!f.eras.length || !c.set.jp || lets("J");
     const idle = search && !found && !f.rar.length;
     // the toggles and their counts, for what's here (of what's found, in Search)
     const pool = search && found ? found.list : base;
     const opts = [["variants", "Variants", pool.filter(c => c.v && okN(c) && okR(c) && okJ(c)).length],
                   ["reprints", "Reprints", pool.filter(c => rep(c) && okV(c) && okN(c) && okJ(c)).length],
                   ["ntl", "Not legal", pool.filter(c => c.ntl && okV(c) && okR(c) && okJ(c)).length],
-                  ["japan", eras ? "Japanese" : "Other languages", world && !f.era ? pool.filter(c => c.set.jp && okV(c) && okN(c) && okR(c)).length : 0]].filter(o => filters && (o[2] || (world && OPT[o[0]] && !f.era)));
+                  ["japan", eras ? "Japanese" : "Other languages", world && !f.eras.length ? pool.filter(c => c.set.jp && okV(c) && okN(c) && okR(c)).length : 0]].filter(o => filters && (o[2] || (world && OPT[o[0]] && !f.eras.length)));
     let list = tog = base.filter(c => okV(c) && okN(c) && okR(c) && okJ(c));
     if (kind === "set") drawSetGraph(tog);
     // which language, among the ones that aren't in English
     const spoken = new Map();
     if (langs) for (const c of list) for (const l of langsOf(c)) spoken.set(l, (spoken.get(l) || 0) + 1);
-    if (!spoken.has(f.lang)) f.lang = "";
-    $("#langs").innerHTML = spoken.size > 1 ? `<button class="chip ${f.lang ? "" : "on"}" data-lang="">All<span class="n">${list.length.toLocaleString()}</span></button>` + [...spoken].sort((a, b) => b[1] - a[1]).map(([l, n]) =>
-      `<button class="chip ${f.lang === l ? "on" : ""}" data-lang="${esc(l)}">${esc(l)}<span class="n">${n.toLocaleString()}</span></button>`).join("") : "";
-    $("#langs").classList.toggle("hidden", spoken.size < 2);
-    if (f.lang) list = tog = list.filter(c => langsOf(c).includes(f.lang));
-    const ownChips = progress && tog.length ? [["have", "Have"], ["need", "Need"]].map(([k, t]) =>
-      `<button class="chip ${f.own === k ? "on" : ""}" data-ownf="${k}">${t}<span class="n"></span></button>`).join("") : "";
-    $("#opts").innerHTML = ownChips + opts.map(([k, t, n]) => `<button class="chip opt ${OPT[k] ? "on" : ""}" data-opt="${k}">${t}<span class="n">${n.toLocaleString()}</span></button>`).join("");
-    $("#opts").classList.toggle("hidden", !$("#opts").innerHTML);
+    f.langs = f.langs.filter(l => spoken.has(l));
+    picks("langs", "Language", "data-lang", spoken.size > 1 ? [...spoken].sort((a, b) => b[1] - a[1]).map(([l, n]) => [l, l, f.langs.includes(l), n]) : []);
+    if (f.langs.length) list = tog = list.filter(c => langsOf(c).some(l => f.langs.includes(l)));
+    picks("ownf", "Your collection", "data-ownf", progress && tog.length ? [["have", "Have", f.own === "have"], ["need", "Need", f.own === "need"]] : []);
+    picks("opts", "Also show", "data-opt", opts.map(([k, t, n]) => [k, t, OPT[k], n]));
     let hid = "";
     if (found) {
       const its = new Set(found.list), all = list;
       list = list.filter(c => its.has(c));
       // all of them are ones that are switched off: show them anyway
-      if (!list.length && its.size && !f.lang) {
+      if (!list.length && its.size && !f.langs.length) {
         list = all.length === base.length ? [] : found.list;
         const why = [[c => !okV(c), "variants"], [c => !okR(c), "reprints"], [c => !okN(c), "not tournament legal"], [c => !okJ(c), "in other languages"]].filter(([no]) => list.some(no)).map(([, t]) => t);
         if (list.length) hid = `Only found among the cards that are ${why.join(" or ")}.`;
@@ -1060,9 +1067,12 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     for (const c of list) counts.set(c.r, (counts.get(c.r) || 0) + 1);
     const rars = [...counts.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
     f.rar = f.rar.filter(r => counts.has(r));
-    $("#rar").innerHTML = rars.length > 1 || f.rar.length ? `<button class="chip ${f.rar.length ? "" : "on"}" data-rar="*">All</button>` +
-      rars.map(r => `<button class="chip ${f.rar.includes(r) ? "on" : ""}" data-rar="${esc(r)}" title="${esc(r || "No rarity")}">${esc(short(r))}<span class="n">${counts.get(r).toLocaleString()}</span></button>`).join("") : "";
-    $("#rar").classList.toggle("hidden", !$("#rar").innerHTML);
+    picks("rar", "Rarity", "data-rar", rars.length > 1 || f.rar.length ? rars.map(r => [r, SHORT[r] === "No rarity" ? "No rarity" : r, f.rar.includes(r), counts.get(r)]) : []);
+    const picked = f.rar.length + f.langs.length + f.eras.length + (f.own ? 1 : 0);
+    $("#fn").textContent = picked || "";
+    $("#fbtn").classList.toggle("on", !!picked);
+    $("#fbtn").disabled = ![...document.querySelectorAll(".fsec")].some(x => x.innerHTML);
+    $("[data-fclear]").disabled = !picked;
     if (f.rar.length) list = list.filter(c => f.rar.includes(c.r));
     if (f.own) list = list.filter(c => !!owned(c) === (f.own === "have"));
     // the ones that went that way, by how much. Ones that hardly sell are left out
@@ -1114,6 +1124,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
       ...(found.without ? [`None are “${esc(found.without)}” too, so these are without it.`] : []), ...(hid ? [hid] : [])] : [];
     if (move && !idle) $("#count").innerHTML = !past ? "" : `<b>${plural(n, "card")}</b> ${move[0] === "g" ? "up" : "down"} since ${esc(day(past))}${unknown ? `<div class="read">${unknown.toLocaleString()} without a price to compare ${unknown === 1 ? "isn't" : "aren't"} counted.</div>` : ""}${quiet && !OPT.rare ? `<div class="read">${quiet.toLocaleString()} that hardly ${quiet === 1 ? "sells is" : "sell are"} hidden, as one odd sale moves the price a lot. <button class="link" data-rare>Show ${quiet === 1 ? "it" : "them"}</button></div>` : ""}${read.map(t => `<div class="read">${t}</div>`).join("")}`;
     else $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · <span id="ctotal" data-v="${money(total)}">${money(total)} total</span>${read.map(t => `<div class="read">${t}</div>`).join("")}` : "";
+    $("[data-fdone]").textContent = idle ? "Done" : `Show ${plural(n, "card")}`;
     progressLine();
     $("#grid").innerHTML = "";
     CUR.drawn = 0;
@@ -1129,48 +1140,34 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   CUR.update = update;
   let t = 0;
   wireSearch(v => { f.q = v; if (search) searchText = v; clearTimeout(t); t = setTimeout(update, search ? 120 : 40); });
-  $(".tools select").onchange = e => { f.sort = e.target.value; store.set(sortKey(), f.sort); update(); window.scrollTo(0, scrollTop()); };
+  $(".tools select").onchange = e => { f.sort = e.target.value; store.set(sortKey(), f.sort); update(); toList(); };
   $("#moves").onclick = e => {
     const b = e.target.closest("[data-move]"), o = e.target.closest("[data-opt]");
     if (b) store.set("moveSpan", b.dataset.move);
     else if (o) { OPT.rare = !OPT.rare; store.set("opts", OPT); }
     else return;
-    update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop()));
+    update(); toList();
   };
   $("#count").onclick = e => { if (e.target.closest("[data-rare]")) { OPT.rare = true; store.set("opts", OPT); update(); } };
-  $("#moves").onchange = e => { store.set("moveMin." + kind, +e.target.value); update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop())); };
-  if (eras) $("#eras").onclick = e => {
-    const b = e.target.closest("[data-era]");
-    if (!b) return;
-    f.era = b.dataset.era; f.rar = [];
-    update(); window.scrollTo(0, 0);
-  };
+  $("#moves").onchange = e => { store.set("moveMin." + kind, +e.target.value); update(); toList(); };
   $("#read").onclick = e => {
     const b = e.target.closest("[data-read]"), l = b?.dataset.read;
     if (!b) return;
     f.off = f.off.includes(l) ? f.off.filter(x => x !== l) : [...f.off, l];
     update();
   };
-  $("#rar").onclick = e => {
-    const b = e.target.closest("[data-rar]");
+  $("#fbtn").onclick = () => openFilter(!filterOpen());
+  $("#fpanel").onclick = e => {
+    const b = e.target.closest("button"), d = b?.dataset, flip = (l, v) => l.includes(v) ? l.filter(x => x !== v) : [...l, v];
     if (!b) return;
-    const r = b.dataset.rar;
-    if (r === "*") f.rar = [];
-    else f.rar = f.rar.includes(r) ? f.rar.filter(x => x !== r) : [...f.rar, r];
-    update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop()));
-  };
-  $("#langs").onclick = e => {
-    const l = e.target.closest("[data-lang]");
-    if (!l) return;
-    f.lang = f.lang === l.dataset.lang ? "" : l.dataset.lang;
-    update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop()));
-  };
-  $("#opts").onclick = e => {
-    const o = e.target.closest("[data-ownf]");
-    if (o) { f.own = f.own === o.dataset.ownf ? "" : o.dataset.ownf; update(); return; }
-    const b = e.target.closest("[data-opt]");
-    if (!b) return;
-    OPT[b.dataset.opt] = !OPT[b.dataset.opt]; store.set("opts", OPT); update();
+    if ("fdone" in d) return openFilter(false);
+    if ("fclear" in d) { f.rar = []; f.langs = []; f.eras = []; f.own = ""; }
+    else if ("rar" in d) f.rar = flip(f.rar, d.rar);
+    else if ("lang" in d) f.langs = flip(f.langs, d.lang);
+    else if ("era" in d) f.eras = flip(f.eras, d.era);
+    else if ("ownf" in d) f.own = f.own === d.ownf ? "" : d.ownf;
+    else { OPT[d.opt] = !OPT[d.opt]; store.set("opts", OPT); }
+    update(); toList();
   };
   $("#grid").onclick = e => {
     if (ARR.on) {
@@ -1396,7 +1393,35 @@ function stampOn(c, fin) {
   return `<img class="stamp" src="stamped/${c.set.slug}.webp" alt="" style="left:${at[0] + dx}%;top:${at[1] + dy}%;width:${at[2]}%;height:${at[3]}%">`;
 }
 // where the list starts, to scroll back to after changing a filter
-const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight + ($("#setgraph")?.offsetHeight || 0) : 0; };
+// where the search line is when it's just got to the top of the screen, and back
+// up to it, when what's under it has changed
+const toolsAt = () => { const el = $("#toolsat"); return el ? Math.max(0, el.getBoundingClientRect().top + window.scrollY - $("#bar").offsetHeight) : 0; };
+const toList = () => window.scrollTo(0, Math.min(window.scrollY, toolsAt()));
+// the filter. The page goes up as far as it needs to for it to fit, and is kept
+// long enough for that however few cards are left
+const filterOpen = () => !!$("#fpanel") && !$("#fpanel").classList.contains("hidden");
+function openFilter(on) {
+  const p = $("#fpanel"), b = $("#fbtn");
+  if (!p || on === filterOpen()) return;
+  p.classList.toggle("hidden", !on);
+  b.setAttribute("aria-expanded", on);
+  main.style.minHeight = "";
+  if (!on) return;
+  document.activeElement?.blur?.();
+  main.style.minHeight = `${toolsAt() + window.innerHeight - main.offsetTop}px`;
+  p.style.maxHeight = "none";
+  const floor = $(".tabs").getBoundingClientRect().top - 8, top = b.getBoundingClientRect().bottom + 6;
+  const by = Math.min(Math.max(0, top + p.offsetHeight - floor), Math.max(0, toolsAt() - window.scrollY));
+  p.style.maxHeight = `${Math.max(160, floor - top + by)}px`;
+  if (by) window.scrollBy(0, by);
+}
+// a tap anywhere else closes it, and does nothing more if it was on a card
+document.addEventListener("click", e => {
+  if (!filterOpen() || e.target.closest("#fbtn, #fpanel")) return;
+  openFilter(false);
+  if (main.contains(e.target) && !e.target.closest(".tools")) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && filterOpen()) openFilter(false); });
 // on the Collection page the price is what your copies are worth, each in its
 // condition; ~ marks a price that isn't TCGplayer's market one
 const langsOf = c => c.x?.l || ["Japanese"];
@@ -1440,8 +1465,8 @@ function wireSearch(onInput) {
 function stickyShadow() {
   const tools = $(".tools");
   if (!tools) return;
-  const at = tools.offsetTop - $("#bar").offsetHeight;
-  const on = () => tools.classList.toggle("stuck", window.scrollY > at + 1);
+  const top = tools.offsetTop - $("#bar").offsetHeight, at = () => $("#toolsat") ? toolsAt() : top;      // (a graph above it comes in later)
+  const on = () => tools.classList.toggle("stuck", window.scrollY > at() + 1);
   window.onscroll = on; on();
 }
 
@@ -2053,13 +2078,13 @@ function viewCol() {
   const hero = colBar(here?.id) + `<div id="ccwarn"></div>` + (!mine.length ? none : `
     <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}</div>
       <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div></div>
-    <div class="graph" id="colline"></div>
-    <div class="sechead"><h2 class="sec">${here ? "Cards" : "Your cards"}</h2><button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button></div>`);
+    <div class="graph" id="colline"></div>`);
   // under the cards, so there's nothing between the graph and them
   const tail = !mine.length ? "" : `<h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}${tools}`;
-  cardList({hero, tail, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
+  const act = mine.length ? `<button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button>` : "";
+  cardList({hero, act, tail, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
   if (mine.length) drawColGraph(mine);
   drawCC(); ccSync();
   if (!mine.length) for (const id of ["#count", "#grid", ".tools"]) $(id)?.classList.add("hidden");
