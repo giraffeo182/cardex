@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.52.1",
+      "date": "2026-12-26",
+      "title": "No refresh button in the top bar",
+      "notes": [
+        "The refresh button at the top right is gone. Cardex checks for new prices by itself when you open it, and there's still a Refresh button on Sets and in Settings."
+      ]
+    },
+    {
       "version": "2.52.0",
       "date": "2026-12-26",
       "title": "Shorter card pages",

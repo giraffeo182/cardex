@@ -1798,8 +1798,8 @@ document.addEventListener("click", e => {
 
 /* ---- when prices were last updated, and getting newer ones */
 // The runs put TCGplayer's new prices on Cardex's data branch within about an
-// hour of them coming out (once a day, about 4pm Eastern). The refresh button
-// gets the newest there are, past every cache.
+// hour of them coming out (once a day, about 4pm Eastern). The Refresh button
+// on Sets and Settings gets the newest there are, past every cache.
 const PR = {busy: false};
 const priceAt = iso => new Date(iso).toLocaleString("en-US", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
 function since(iso) {
