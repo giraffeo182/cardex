@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.40.0",
+      "date": "2026-12-26",
+      "title": "Go back in time in a set or watchlist",
+      "notes": [
+        "Tap or slide along the graph of a set or watchlist, and every card shows what it was worth on that date, what it's worth now, and the change in dollars and percent.",
+        "The date stays when you let go, so you can scroll through the cards. A bar keeps the total then and the change since in view, for the cards you're looking at: search or filter, and it's for those. Back to today puts it back.",
+        "Every graph now shows the change since the date you're touching."
+      ]
+    },
+    {
       "version": "2.39.2",
       "date": "2026-12-26",
       "title": "No more key box on cards",

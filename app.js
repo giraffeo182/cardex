@@ -344,16 +344,17 @@ function route() {
 }
 function rerender() {
   remember();
-  const path = CUR.path;
+  const path = CUR.path, then = CUR.then;
   CUR.path = null;
   draw(parseHash());
+  if (path === CUR.path) CUR.then = then;        // (its graph, drawn in a moment, puts the cards back on it)
   if (path !== CUR.path) return;
   syncSheet(parseHash().card);
 }
 function draw(r) {
   endArrange();
   CUR.path = r.path; CUR.kind = r.kind; CUR.shown = []; CUR.drawn = 0; CUR.f = null;
-  CUR.progress = null; CUR.tile = null; CUR.ver = null; CUR.arrange = null; main.onclick = null;
+  CUR.progress = null; CUR.tile = null; CUR.ver = null; CUR.arrange = null; CUR.then = ""; CUR.past = null; main.onclick = null;
   clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1;
   if (CUR.io) CUR.io.disconnect();
   const tab = {set: "sets", only: "sets", movers: "sets", mon: "dex", wish: "col"}[r.kind] || r.kind;
@@ -886,7 +887,7 @@ async function drawSetGraph(cards) {
   const mark = setLine = {}, set = cards[0]?.set, past = await pastValue(cards.map(c => ({c})), cards.reduce((a, c) => c.set.date > a ? a : c.set.date, "9999"));
   if (setLine !== mark || !el.isConnected) return;
   if (!past) { delete el.dataset.key; el.innerHTML = ""; return; }
-  drawGraph(el, "Set value", past.pts, past.pts.length < 3 ? "" : `One Near Mint copy of ${cards.length === 1 ? "the card" : `each of the ${cards.length.toLocaleString()} cards`}.${flatNote(past, cards.length)}`);
+  drawListGraph(el, "Set value", past, `One Near Mint copy of ${cards.length === 1 ? "the card" : `each of the ${cards.length.toLocaleString()} cards`}.${flatNote(past, cards.length)}`);
 }
 // a Pokémon's page: its cards, its cameos on other cards, and the ones that
 // were never in English
@@ -976,7 +977,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   const options = () => `${sorts().map(option).join("")}<optgroup label="Price change">${MOVES.map(option).join("")}</optgroup>`;
   main.innerHTML = `${hero}<div class="tools">
       <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${options()}</select></div>
-      <div class="chips small hidden" id="moves"></div>${eras ? `<div class="chips" id="eras"></div>` : ""}
+      <div class="then hidden" id="then"></div><div class="chips small hidden" id="moves"></div>${eras ? `<div class="chips" id="eras"></div>` : ""}
       <div class="chips small hidden" id="read"></div><div class="chips hidden" id="langs"></div><div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
     <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>`;
   const rep = isRep || (c => c.of >= 0);
@@ -1112,7 +1113,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     const read = found && list.length ? [...found.fixed.map(([typed, w]) => `Showing <b>${esc(w)}</b> for “${esc(typed)}”.`),
       ...(found.without ? [`None are “${esc(found.without)}” too, so these are without it.`] : []), ...(hid ? [hid] : [])] : [];
     if (move && !idle) $("#count").innerHTML = !past ? "" : `<b>${plural(n, "card")}</b> ${move[0] === "g" ? "up" : "down"} since ${esc(day(past))}${unknown ? `<div class="read">${unknown.toLocaleString()} without a price to compare ${unknown === 1 ? "isn't" : "aren't"} counted.</div>` : ""}${quiet && !OPT.rare ? `<div class="read">${quiet.toLocaleString()} that hardly ${quiet === 1 ? "sells is" : "sell are"} hidden, as one odd sale moves the price a lot. <button class="link" data-rare>Show ${quiet === 1 ? "it" : "them"}</button></div>` : ""}${read.map(t => `<div class="read">${t}</div>`).join("")}`;
-    else $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · ${money(total)} total${read.map(t => `<div class="read">${t}</div>`).join("")}` : "";
+    else $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · <span id="ctotal" data-v="${money(total)}">${money(total)} total</span>${read.map(t => `<div class="read">${t}</div>`).join("")}` : "";
     progressLine();
     $("#grid").innerHTML = "";
     CUR.drawn = 0;
@@ -1123,6 +1124,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     else if (!list.length) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">${!base.length ? empty : f.own === "need" && tog.length && tog.every(owned) ? "You have every one. Nice." : "No cards match."}</div>`;
     else drawMore();
     if (idle) drawSubsets($("#subsets"));
+    if (CUR.then) showThen([]);
   };
   CUR.update = update;
   let t = 0;
@@ -1417,7 +1419,9 @@ const PAGE = 60;
 function drawMore() {
   if (CUR.drawn >= CUR.shown.length) return;
   const next = CUR.shown.slice(CUR.drawn, CUR.drawn + PAGE);
+  const at = $("#grid").children.length;
   $("#grid").insertAdjacentHTML("beforeend", next.map(CUR.tile).join(""));
+  if (CUR.then) showThen([...$("#grid").children].slice(at));
   if (ARR.on) arrangeTiles();
   CUR.drawn += next.length;
 }
@@ -1578,6 +1582,7 @@ function colChanged(cards, typing) {
     const t = grid && grid.querySelector(`[data-i="${c.i}"]`);
     if (t && CUR.tile) t.outerHTML = CUR.tile(c);
   }
+  if (CUR.then) showThen();
   CUR.progress?.();
   if (CUR.kind === "scan") drawHits();
   if (sheetCard) {
@@ -1822,6 +1827,15 @@ const SPANS = [["1M", 31, "past month"], ["3M", 92, "past 3 months"], ["6M", 183
 // ending on what they're worth today. The same cards all the way: one that
 // hadn't a price yet counts at its first one, and the line starts once half
 // the value has a real price. Slabs have no past prices, so they're today's all along
+// a card's own line in its set's file (as in HIST), or null when there's none to go by
+function pastLine(c, fin, nm, files) {
+  const h = files.get(c.set.slug)?.c?.[c.id], last = l => l[l.length - 1];
+  // the version's own line; a card with one version has one
+  const line = h && (h[finOf(c, fin) || c.fin?.[0][0]] || (!finOf(c, fin) && Object.values(h).sort((a, b) => Math.abs(last(a) - nm) - Math.abs(last(b) - nm))[0]));
+  // (priced from a listing, as nobody's bought one lately: its old sales
+  // would make today look like a jump)
+  return !line || (c.k > 0 && Math.max(last(line) / nm, nm / last(line)) > 1.5) ? null : line;
+}
 async function pastValue(items, from = "") {
   const files = new Map(await Promise.all([...new Set(items.filter(x => !x.c.x).map(x => x.c.set.slug))].map(async g => [g, await setFile(HIST, "hist", g)])));
   if ([...files.values()].includes(null)) return null;             // couldn't be loaded
@@ -1836,12 +1850,7 @@ async function pastValue(items, from = "") {
     const p = condPrice(c, cond, undefined, fin).p;
     if (p == null) { none++; continue; }
     now += p;
-    const nm = condPrice(c, "NM", undefined, fin).p || p, h = files.get(c.set.slug)?.c?.[c.id], last = l => l[l.length - 1];
-    // the version's own line; a card with one version has one
-    let line = h && (h[finOf(c, fin) || c.fin?.[0][0]] || (!finOf(c, fin) && Object.values(h).sort((a, b) => Math.abs(last(a) - nm) - Math.abs(last(b) - nm))[0]));
-    // (priced from a listing, as nobody's bought one lately: its old sales
-    // would make today look like a jump)
-    if (line && c.k > 0 && Math.max(last(line) / nm, nm / last(line)) > 1.5) line = null;
+    const nm = condPrice(c, "NM", undefined, fin).p || p, line = pastLine(c, fin, nm, files);
     if (!line) { flat++; for (let i = 0; i < days.length; i++) sum[i] += p; continue; }
     const first = line.find(v => v > 0);
     for (let i = 0; i < days.length; i++) { sum[i] += (line[i] || first) * p / nm; if (line[i]) real[i] += p; }
@@ -1851,7 +1860,7 @@ async function pastValue(items, from = "") {
   const today = (D.raw.prices || "").slice(0, 10);
   while (pts.length && pts[pts.length - 1][0] >= today) pts.pop();
   if (pts.length) pts.push([today, now + graded]);
-  return {pts, flat, none, slabs};
+  return {pts, flat, none, slabs, days, files};
 }
 // draws it into el, with buttons for how far back; draw() again on a resize isn't needed
 const GRAPH = new WeakMap();
@@ -1874,6 +1883,7 @@ function drawGraph(el, title, pts, note = "") {
   const head = `<b>${money(now)}</b> <span class="${way}">${signed(now - was)}${was >= .01 ? ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toLocaleString()}%)` : ""}</span> <span>${words || "since " + esc(day(p[0][0]))}</span>`;
   el.querySelector(".gv").innerHTML = head;
   GRAPH.set(el, {title, pts, note, p, X, Y, head});
+  graphRest(el);
 }
 const graphAt = t => { const el = t.closest?.(".graph"); return el && GRAPH.has(el) ? [el, GRAPH.get(el)] : []; };
 document.addEventListener("click", e => {
@@ -1881,28 +1891,104 @@ document.addEventListener("click", e => {
   if (!g) return;
   store.set("span", b.dataset.span);
   drawGraph(el, g.title, g.pts, g.note);
+  // a date that isn't on it any more
+  if (listGraph(el) && CUR.then && !GRAPH.get(el).p.some(([d]) => d === CUR.then)) { CUR.then = ""; showThen(); }
 });
-// a finger (or the mouse) along it: what it was worth then
+const sinceThen = (was, now) => { const d = now - was; return Math.abs(d) < .005 ? "<span>same as now</span>" : `<span class="${d > 0 ? "up" : "down"}">${signed(d)} (${pctOf({was, now})})</span> <span>since</span>`; };
+// the line at one of its dates
+function graphMark(el, g, [d, v]) {
+  const line = el.querySelector(".gx"), dot = el.querySelector(".gdot");
+  line.style.left = dot.style.left = g.X(d) + "%"; dot.style.top = g.Y(v) + "%";
+  line.classList.remove("hidden"); dot.classList.remove("hidden");
+  el.querySelector(".gv").innerHTML = `<b>${money(v)}</b> <span>${esc(day(d))}</span>${d === g.p[g.p.length - 1][0] ? "" : " " + sinceThen(v, g.p[g.p.length - 1][1])}`;
+}
+// with nobody touching it: at the date the cards are showing, or no line
+const listGraph = el => el.id === "setgraph" || el.id === "wishgraph";
+function graphRest(el) {
+  const g = GRAPH.get(el), at = g && CUR.then && listGraph(el) && g.p.find(([d]) => d === CUR.then);
+  if (at) return graphMark(el, g, at);
+  if (!g || !el.querySelector(".gplot")) return;
+  for (const x of el.querySelectorAll(".gx, .gdot")) x.classList.add("hidden");
+  el.querySelector(".gv").innerHTML = g.head;
+}
+// a finger (or the mouse) along it: what it was worth then. On a set or a
+// watchlist, the cards go to that date too, and stay there. Not from the first
+// touch, as that may be the start of a scroll: once it goes sideways, or lifts
+const PRESS = {id: null, x: 0, was: "", on: false};
 function graphRead(e) {
   const plot = e.target.closest?.(".gplot"), [el, g] = plot ? graphAt(plot) : [];
   if (!g) return;
   const box = plot.getBoundingClientRect(), x = (e.clientX - box.left) / box.width * 100;
-  const [d, v] = g.p.reduce((a, b) => Math.abs(g.X(b[0]) - x) < Math.abs(g.X(a[0]) - x) ? b : a);
-  const line = plot.querySelector(".gx"), dot = plot.querySelector(".gdot");
-  line.style.left = dot.style.left = g.X(d) + "%"; dot.style.top = g.Y(v) + "%";
-  line.classList.remove("hidden"); dot.classList.remove("hidden");
-  el.querySelector(".gv").innerHTML = `<b>${money(v)}</b> <span>${esc(day(d))}</span>`;
+  const at = g.p.reduce((a, b) => Math.abs(g.X(b[0]) - x) < Math.abs(g.X(a[0]) - x) ? b : a);
+  if (e.type === "pointerdown") Object.assign(PRESS, {id: e.pointerId, x: e.clientX, was: CUR.then || "", on: false});
+  graphMark(el, g, at);
+  if (!listGraph(el) || PRESS.id !== e.pointerId) return;
+  if (Math.abs(e.clientX - PRESS.x) > 6 || e.type === "pointerup") PRESS.on = true;
+  if (PRESS.on) setThen(at[0] === g.p[g.p.length - 1][0] ? "" : at[0]);
 }
 function graphLeave(e) {
   const plot = e.target.closest?.(".gplot"), [el, g] = plot ? graphAt(plot) : [];
   if (!g || plot.contains(e.relatedTarget)) return;
-  for (const x of plot.querySelectorAll(".gx, .gdot")) x.classList.add("hidden");
-  el.querySelector(".gv").innerHTML = g.head;
+  graphRest(el);
 }
 document.addEventListener("pointerdown", graphRead);
 document.addEventListener("pointermove", graphRead);
+document.addEventListener("pointerup", e => { if (PRESS.id === e.pointerId) graphRead(e); PRESS.id = null; });
 document.addEventListener("pointerout", graphLeave);
-document.addEventListener("pointercancel", graphLeave);
+document.addEventListener("pointercancel", e => {
+  if (PRESS.id === e.pointerId) { PRESS.id = null; if (PRESS.on) setThen(PRESS.was); }      // it was a scroll
+  graphLeave(e);
+});
+
+/* ---- a set or watchlist on an earlier date ----
+   CUR.then: the date its graph's line was put on, "" for today
+   CUR.past: what pastValue() gave for that graph */
+function setThen(d) {
+  if (d === (CUR.then || "")) return;
+  CUR.then = d;
+  if (!setThen.due) setThen.due = requestAnimationFrame(() => { setThen.due = 0; showThen(); });
+}
+document.addEventListener("click", e => { if (e.target.closest("[data-then-off]")) { CUR.then = ""; showThen(); } });
+// what a card was worth then: {was, now}. One that hadn't a price yet has its
+// first (late), and one with no past prices today's (flat), as in the graph
+function thenOf(c, i) {
+  const fin = CUR.ver?.(c), now = condPrice(c, "NM", undefined, fin).p;
+  if (now == null) return null;
+  const line = pastLine(c, fin, now, CUR.past.files);
+  return !line ? {was: now, now, flat: true} : line[i] ? {was: line[i], now} : {was: line.find(v => v > 0) || now, now, late: true};
+}
+function showThen(tiles = $("#grid")?.querySelectorAll(".card[data-i]") || []) {
+  const i = CUR.then && CUR.past ? CUR.past.days.indexOf(CUR.then) : -1, bar = $("#then");
+  if (!bar) return;
+  for (const t of tiles) {
+    for (const x of t.querySelectorAll(".pr.then, .since")) x.remove();
+    const m = i < 0 ? null : thenOf(D.cards[+t.dataset.i], i);
+    t.classList.toggle("past", !!m);
+    if (!m) continue;
+    const no = m.flat || m.late, d = m.now - m.was;
+    t.querySelector(".pr").insertAdjacentHTML("afterend", `<span class="pr then">${no ? "—" : money(m.was)}</span>`);
+    t.insertAdjacentHTML("beforeend", `<div class="since"><div>${money(m.now)} now</div>${no ? `<div>${m.flat ? "No past prices" : "No price yet then"}</div>`
+      : Math.abs(d) < .005 ? "<div>No change</div>" : `<div class="${d > 0 ? "up" : "down"}"><b>${signed(d)}</b> ${pctOf(m)}</div>`}</div>`);
+  }
+  bar.classList.toggle("hidden", i < 0);
+  const total = $("#ctotal");
+  if (total) total.textContent = total.dataset.v + (i < 0 ? " total" : " now");
+  if (i >= 0) {
+    const all = CUR.shown.map(c => thenOf(c, i)).filter(Boolean), was = all.reduce((t, m) => t + m.was, 0), now = all.reduce((t, m) => t + m.now, 0);
+    const late = all.filter(m => m.late).length, flat = all.filter(m => m.flat).length;
+    bar.innerHTML = `<div><div><b>${esc(day(CUR.then))}</b> · ${plural(all.length, "card")}</div>${all.length ? `<div><b>${money(was)}</b> ${sinceThen(was, now)}</div>` : ""}${
+      late ? `<div class="s">${late.toLocaleString()} had no price yet, counted at ${late === 1 ? "its" : "their"} first.</div>` : ""}${flat ? `<div class="s">${flat.toLocaleString()} with no past prices, counted at today's.</div>` : ""}</div>
+      <button class="btn" data-then-off>Back to today</button>`;
+  }
+  for (const id of ["#setgraph", "#wishgraph"]) if ($(id) && PRESS.id === null) graphRest($(id));
+}
+// the graph over a list of cards. One too short to draw has no dates to go to
+function drawListGraph(el, title, past, note) {
+  CUR.past = past;
+  if (CUR.then && !past.pts.some(([d]) => d === CUR.then)) CUR.then = "";
+  drawGraph(el, title, past.pts, past.pts.length < 3 ? "" : `Tap or slide along it to see every card's price on that date. ${note}`);
+  showThen();
+}
 const flatNote = ({flat: n, none, slabs}, of) => (slabs ? ` ${slabs === 1 ? "Your slab is" : `Your ${slabs} slabs are`} counted at today's value, as slabs have no past prices here.` : "") + (n && n < of ? ` ${plural(n, "card")} with no past prices ${n === 1 ? "is" : "are"} counted at today's.` : "")
   + (none ? ` ${plural(none, "card")} with no price ${none === 1 ? "isn't" : "aren't"} counted.` : "");
 
@@ -2141,7 +2227,7 @@ function viewWish(id) {
   if (!here.length) for (const q of ["#count", "#grid", ".tools", "#have"]) $(q)?.classList.add("hidden");
   else pastValue(here.map(x => ({c: x.c, fin: x.fin}))).then(past => {
     const el = $("#wishgraph");
-    if (el && past && CUR.kind === "wish" && CUR.path === "/wish/" + id) drawGraph(el, "Value over time", past.pts, `What the ${plural(here.length, "card")} on it now ${here.length === 1 ? "was" : "were"} worth.${flatNote(past, here.length)}`);
+    if (el && past && CUR.kind === "wish" && CUR.path === "/wish/" + id) drawListGraph(el, "Value over time", past, `What the ${plural(here.length, "card")} on it now ${here.length === 1 ? "was" : "were"} worth.${flatNote(past, here.length)}`);
   });
 }
 document.addEventListener("click", e => {
