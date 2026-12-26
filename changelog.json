@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.49.0",
+      "date": "2026-12-26",
+      "title": "Slide to select, and put cards on a watchlist",
+      "notes": [
+        "After tapping Select, slide across cards to pick all of them at once. To slide up or down, rest your finger on a card for a moment first. Hold near the top or bottom and the page scrolls along. Slide starting from a picked card to take cards off.",
+        "Cards you pick in your collection or a portfolio can go on a watchlist, not just in a portfolio.",
+        "Watchlists have Select too: put the cards on another watchlist, add them to your collection, or take them off."
+      ]
+    },
+    {
       "version": "2.48.0",
       "date": "2026-12-26",
       "title": "No more check marks",

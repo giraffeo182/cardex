@@ -338,6 +338,7 @@ function route() {
     sheetPushed = false;
     if (forward) { MEM.delete(r.path); CUR.from = was; } else if (CUR.from === r.path) CUR.from = null;
     forward = false;
+    endSelect();
     draw(r);
   }
   syncSheet(r.card);
@@ -363,7 +364,6 @@ function draw(r) {
   for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === tab);
   $("#back").classList.toggle("hidden", !["set", "mon", "about", "only", "movers", "wish"].includes(r.kind));
   $("#info").classList.toggle("hidden", r.kind === "about");
-  if (r.kind !== "col") endSelect();
   if (r.kind !== "scan") stopCamera();
   $("#bar").classList.toggle("over", r.kind === "scan");
   if (r.kind === "set") viewSet(r.arg);
@@ -1183,6 +1183,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     const c = D.cards[+b.dataset.i];
     // the corner +: add it without opening it (a card you have opens, to change)
     if (SEL.on) {
+      if (Date.now() - SWEEP.ended < 60) return;                    // the mouse let go after a slide over them
       if (SEL.ids.has(c.i)) SEL.ids.delete(c.i); else SEL.ids.add(c.i);
       b.classList.toggle("picked", SEL.ids.has(c.i));
       return drawSelBar();
@@ -1226,6 +1227,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     },
   };
   if (arrange) holds($("#grid"));
+  if (act) sweeps($("#grid"));
   CUR.io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) drawMore(); }, {rootMargin: "900px"});
   CUR.io.observe($("#more"));
   update();
@@ -2054,7 +2056,10 @@ function drawListGraph(el, title, past) {
   drawGraph(el, title, past.pts);
   showThen();
 }
-const SEL = {on: false, ids: new Set()};     // picking cards to put in a portfolio or remove
+// picking cards to put in a portfolio or on a watchlist, or to remove: on the
+// Collection page and on a watchlist
+const SEL = {on: false, ids: new Set()};
+const selectButton = () => `<button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button>`;
 // the line at the top of the Collection page and of each watchlist: everything,
 // your portfolios, your watchlists. The one that's open is lit
 function colBar(pf, wish) {
@@ -2090,7 +2095,7 @@ function viewCol() {
   const tail = !mine.length ? "" : `<h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}${tools}`;
-  const act = mine.length ? `<button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button>` : "";
+  const act = mine.length ? selectButton() : "";
   cardList({hero, act, tail, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
   if (mine.length) drawColGraph(mine);
   drawCC(); ccSync();
@@ -2108,15 +2113,94 @@ async function drawColGraph(mine) {
 // the bar over the tabs while picking cards
 function drawSelBar() {
   $("#selbar")?.remove();
-  if (!SEL.on || CUR.kind !== "col") return;
-  const n = SEL.ids.size, bar = document.createElement("div");
+  if (!SEL.on || !["col", "wish"].includes(CUR.kind)) return;
+  const n = SEL.ids.size, bar = document.createElement("div"), on = CUR.kind === "wish" ? watchlist(parseHash().arg) : null;
   bar.id = "selbar"; bar.className = "selbar";
-  bar.innerHTML = `<b>${n ? `Put ${plural(n, "card")} in…` : "Tap the cards to move or remove"}</b>${n ? `<div class="chips">${COL.data.portfolios.filter(p => p.id !== COL.pf && !(p.id === CC_PF && ccKey())).map(p =>
-    `<button class="chip" data-sel-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-sel-pf="+">+ New portfolio</button>${addTo() ? `<button class="chip" data-sel-out>Take out of ${esc(portfolio(COL.pf).name)}</button>` : ""}</div>
-    <button class="btn remove" data-sel-remove>Remove ${plural(n, "card")} from your collection</button>` : ""}`;
+  const row = (name, chips) => `<div class="chips"><span>${name}</span>${chips}</div>`;
+  const lists = row("Watchlists", `${COL.data.wishes.filter(l => l !== on).map(l => `<button class="chip" data-sel-wish="${esc(l.id)}">${esc(l.name)}</button>`).join("")}<button class="chip" data-sel-wish="+">+ New watchlist</button>`);
+  // (while a finger's sliding over them it's only the count, not to be in the way)
+  bar.innerHTML = !n ? "<b>Tap cards, or slide across them</b>" : SWEEP.on ? `<b>${plural(n, "card")}</b>` : `<b>Put ${plural(n, "card")} in…</b>${on ? `${lists}
+    <div class="selend"><button class="btn" data-sel-own>Add to collection${addTo() ? ` · ${esc(portfolio(addTo()).name)}` : ""}</button><button class="btn remove" data-sel-off>Take off ${esc(on.name)}</button></div>`
+    : `${row("Portfolios", `${COL.data.portfolios.filter(p => p.id !== COL.pf && !(p.id === CC_PF && ccKey())).map(p =>
+    `<button class="chip" data-sel-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-sel-pf="+">+ New portfolio</button>${addTo() ? `<button class="chip" data-sel-out>Take out of ${esc(portfolio(COL.pf).name)}</button>` : ""}`)}${lists}
+    <button class="btn remove" data-sel-remove>Remove ${plural(n, "card")} from your collection</button>`}`;
   document.body.append(bar);
 }
-function endSelect() { SEL.on = false; SEL.ids.clear(); $("#selbar")?.remove(); }
+// Sliding over cards picks them, like photos on a phone: every one from where it
+// began to where the finger is, in the order they're in. Beginning on one that's
+// picked takes them off instead. Sideways it begins at once, and up or down after
+// resting on a card a moment, as otherwise that's a scroll
+const SWEEP = {on: false, from: null, hold: 0, x: 0, y: 0, base: null, add: true, at: null, raf: 0, ended: 0};
+function sweepFrom(el, x, y) {
+  clearTimeout(SWEEP.hold);
+  SWEEP.from = el && SEL.on ? {el, x, y} : null;
+  if (SWEEP.from) SWEEP.hold = setTimeout(() => { if (SWEEP.from) sweepStart(x, y); }, 300);
+}
+function sweepStart(x, y) {
+  const {el} = SWEEP.from;
+  clearTimeout(SWEEP.hold);
+  if (!el.isConnected || !SEL.on) { SWEEP.from = null; return; }
+  Object.assign(SWEEP, {on: true, x, y, base: new Set(SEL.ids), add: !SEL.ids.has(+el.dataset.i), at: null});
+  navigator.vibrate?.(8);
+  sweepTo(el);
+  const roll = () => {
+    if (!SWEEP.on) return;
+    const top = $(".tools").getBoundingClientRect().bottom + 30, low = ($("#selbar")?.getBoundingClientRect().top ?? innerHeight) - 40;
+    const by = SWEEP.y < top && $(".tools").matches(".stuck") ? (SWEEP.y - top) / 5 : SWEEP.y > low ? (SWEEP.y - low) / 5 : 0, was = scrollY;
+    if (by) window.scrollBy(0, Math.max(-18, Math.min(18, by)));
+    if (scrollY !== was) sweepTo();
+    SWEEP.raf = requestAnimationFrame(roll);
+  };
+  roll();
+}
+function sweepTo(el) {
+  const top = $(".tools").getBoundingClientRect().bottom + 2, low = ($("#selbar")?.getBoundingClientRect().top ?? innerHeight) - 2;
+  el = el || document.elementFromPoint(SWEEP.x, Math.max(top, Math.min(low, SWEEP.y)))?.closest("#grid .card");
+  if (!el || el === SWEEP.at) return;          // (between two of them, it stays at the last one)
+  SWEEP.at = el;
+  const all = [...document.querySelectorAll("#grid .card")], [a, b] = [all.indexOf(SWEEP.from.el), all.indexOf(el)].sort((x, y) => x - y);
+  all.forEach((t, k) => {
+    const i = +t.dataset.i, on = k >= a && k <= b ? SWEEP.add : SWEEP.base.has(i);
+    if (on === SEL.ids.has(i)) return;
+    if (on) SEL.ids.add(i); else SEL.ids.delete(i);
+    t.classList.toggle("picked", on);
+  });
+  drawSelBar();
+}
+function sweepEnd() {
+  clearTimeout(SWEEP.hold); SWEEP.from = null;
+  if (!SWEEP.on) return false;
+  cancelAnimationFrame(SWEEP.raf);
+  SWEEP.on = false; SWEEP.at = SWEEP.base = null;
+  drawSelBar();
+  return true;
+}
+function sweepMove(e, x, y, mouse) {
+  const f = SWEEP.from;
+  if (!f) return;
+  if (!SWEEP.on) {
+    const dx = Math.abs(x - f.x), dy = Math.abs(y - f.y);
+    if (Math.max(dx, dy) <= 6) return;
+    if (!mouse && dy > dx) return sweepFrom(null);                  // a scroll
+    sweepStart(x, y);
+  }
+  if (e.cancelable) e.preventDefault();
+  SWEEP.x = x; SWEEP.y = y;
+  sweepTo();
+}
+function sweeps(grid) {
+  grid.classList.toggle("sel", SEL.on);
+  grid.addEventListener("touchstart", e => { if (e.touches.length > 1) sweepEnd(); else sweepFrom(e.target.closest(".card"), e.touches[0].clientX, e.touches[0].clientY); }, {passive: true});
+  grid.addEventListener("touchmove", e => sweepMove(e, e.touches[0].clientX, e.touches[0].clientY), {passive: false});
+  grid.addEventListener("touchend", e => { if (sweepEnd() && e.cancelable) e.preventDefault(); }, {passive: false});
+  grid.addEventListener("touchcancel", sweepEnd);
+  grid.addEventListener("dragstart", e => { if (SEL.on) e.preventDefault(); });
+  grid.addEventListener("contextmenu", e => { if (SEL.on && !byMouse()) e.preventDefault(); });
+}
+document.addEventListener("mousedown", e => { if (e.button === 0 && byMouse() && SEL.on) sweepFrom(e.target.closest?.("#grid.sel .card"), e.clientX, e.clientY); });
+document.addEventListener("mousemove", e => { if (byMouse()) sweepMove(e, e.clientX, e.clientY, true); });
+document.addEventListener("mouseup", () => { if (byMouse() && sweepEnd()) SWEEP.ended = Date.now(); });
+function endSelect() { if (SWEEP.on || SWEEP.from) sweepEnd(); SEL.on = false; SEL.ids.clear(); $("#selbar")?.remove(); }
 function newPortfolio() {
   const name = (prompt("Name the portfolio, like Binder, For trade or PSA 10s") || "").trim().slice(0, 40);
   if (!name) return null;
@@ -2181,6 +2265,30 @@ document.addEventListener("click", e => {
     put(was.map(e => ({...e, copies: e.copies.filter(x => !gone.has(x))})).filter(e => e.copies.length));
     return toast(`Removed ${plural(cards.length, "card")}`, () => put(was));
   }
+  const list = hit("[data-sel-wish]"), off = hit("[data-sel-off]");
+  if (list) {
+    const id = list.dataset.selWish === "+" ? newWatchlist() : list.dataset.selWish;
+    if (!id) return;
+    // the version you have, or that's on the list it's picked from. One that's on this list already stays as it is
+    const l = watchlist(id), was = l.cards, cards = [...SEL.ids].map(i => D.cards[i]), more = cards.filter(c => !was.some(e => e.key === c.key)), had = cards.length - more.length;
+    const add = more.map(c => wishEntry(c, CUR.kind === "wish" ? CUR.ver?.(c) : copiesHere(c)[0]?.fin));
+    endSelect();
+    setWishes(l, [...add, ...was]);
+    return toast(!add.length ? `${had === 1 ? "It's" : "They're"} already on ${l.name}` : `Put ${plural(add.length, "card")} on ${l.name}${had ? `. ${had.toLocaleString()} already ${had === 1 ? "was" : "were"}` : ""}`, add.length ? () => setWishes(l, was) : null);
+  }
+  if (off) {
+    const l = watchlist(parseHash().arg), was = l.cards, keys = new Set([...SEL.ids].map(i => D.cards[i].key));
+    endSelect();
+    setWishes(l, was.filter(e => !keys.has(e.key)));
+    return toast(`Took ${plural(keys.size, "card")} off ${l.name}`, () => setWishes(l, was));
+  }
+  if (hit("[data-sel-own]")) {
+    const cards = [...SEL.ids].map(i => D.cards[i]), add = cards.filter(c => !owned(c)), had = cards.length - add.length, fins = new Map(add.map(c => [c, finOf(c, CUR.ver?.(c))]));
+    endSelect();
+    for (const c of add) setOwned(c, [newCopy("NM", fins.get(c))]);
+    rerender();
+    return toast(!add.length ? `You already have ${had === 1 ? "it" : "them"}` : `Added ${plural(add.length, "card")} to your collection${had ? `. You already had ${had.toLocaleString()}` : ""}`, add.length ? () => { for (const c of add) setOwned(c, []); } : null);
+  }
   const to = hit("[data-sel-pf]"), out = hit("[data-sel-out]");
   if (to || out) {
     const id = out ? COL.pf : to.dataset.selPf === "+" ? newPortfolio() : to.dataset.selPf;
@@ -2212,11 +2320,12 @@ function setWishes(l, cards) {
   l.cards = cards;
   colPersist();
   if (sheetCard) $("#wishbox").innerHTML = wishBox(sheetCard);
-  if (CUR.kind === "wish") rerender();
+  if (CUR.kind === "wish" || CUR.kind === "col") rerender();      // (the dropdown says how many each has)
 }
+const wishEntry = (c, fin) => ({key: c.key, fin: finOf(c, fin), at: new Date().toISOString().slice(0, 10), p: wishPrice(c, fin)});
 // on the list, or off it when it's there already; another version takes its place
 function wish(c, id, fin) {
-  const l = watchlist(id), was = l.cards, had = was.find(e => e.key === c.key), e = {key: c.key, fin: finOf(c, fin), at: new Date().toISOString().slice(0, 10), p: wishPrice(c, fin)};
+  const l = watchlist(id), was = l.cards, had = was.find(e => e.key === c.key), e = wishEntry(c, fin);
   const off = had && finOf(c, had.fin) === e.fin;
   setWishes(l, off ? was.filter(x => x !== had) : had ? was.map(x => x === had ? e : x) : [e, ...was]);
   toast(off ? `Took ${c.name} off ${l.name}` : had ? `${l.name} has the ${FIN[e.fin || c.fin[0][0]][1]} now` : `Put ${c.name} on ${l.name}`, () => setWishes(l, was));
@@ -2262,9 +2371,10 @@ function viewWish(id) {
     <div class="total"><div class="k">${esc(l.name)}</div><div class="v">${money(cost)}<div class="tchange" id="tchange"></div></div></div>
     <div class="graph" id="wishgraph"></div>`);
   const tail = !here.length ? "" : `${all.length > here.length ? `<div class="note pad">${plural(all.length - here.length, "card")} on it ${all.length - here.length === 1 ? "isn't" : "aren't"} in the catalog any more.</div>` : ""}${tools}`;
-  cardList({hero, tail, base: here.map(x => x.c), kind: "wish", wish: of, arrange: {id, sort: id === "bbwf" ? "dex" : null, from: `off ${l.name}`, order: () => l.order || null,
+  cardList({hero, act: here.length ? selectButton() : "", tail, base: here.map(x => x.c), kind: "wish", wish: of, arrange: {id, sort: id === "bbwf" ? "dex" : null, from: `off ${l.name}`, order: () => l.order || null,
     save(order) { if (order) l.order = order; else delete l.order; colPersist(); },
     remove(c) { const was = l.cards; l.cards = was.filter(e => e.key !== c.key); colPersist(); return () => { l.cards = was; colPersist(); }; }}, placeholder: `Search ${l.name}`, showSet: () => true, filters: false, progress: true, empty: ""});
+  drawSelBar();
   if (!here.length) for (const q of ["#count", "#grid", ".tools", "#have"]) $(q)?.classList.add("hidden");
   else pastValue(here.map(x => ({c: x.c, fin: x.fin}))).then(past => {
     const el = $("#wishgraph");

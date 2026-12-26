@@ -465,6 +465,13 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .card.picked .art { outline: 3px solid var(--accent); outline-offset: 2px; }
 .selbar { position: fixed; left: 0; right: 0; bottom: calc(var(--bot) + 60px); z-index: 29; padding: 12px 0; display: grid; gap: 8px; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0, 0, 0, .25); font-size: 14px; }
 .selbar b { padding: 0 14px; }
+.selbar .chips { align-items: center; } .selbar .chips > span { flex: none; width: 74px; font-size: 12.5px; color: var(--muted); }
+.selend { display: flex; gap: 8px; padding: 0 14px; } .selend .btn { flex: 1; min-width: 0; padding: 0 10px; } .selbar .selend .remove { margin: 0; }
+body:has(#selbar) main { padding-bottom: calc(var(--bot) + 270px); } body:has(#selbar) .toast { bottom: calc(var(--bot) + 268px); }
+/* sliding over cards to pick them: up and down still scrolls */
+.grid.sel { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.grid.sel img { pointer-events: none; }
+.grid.sel .own:not(.on) { display: none; }
 .arrbar { display: flex; align-items: center; justify-content: space-between; padding-right: 14px; }
 .arrbar b span { display: block; font-weight: 400; font-size: 12.5px; color: var(--muted); }
 .arrbar .btn { height: 36px; }
