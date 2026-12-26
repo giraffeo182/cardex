@@ -407,9 +407,10 @@ $("#back").onclick = () => {
 /* ================================================================ sets */
 // a main set: has a logo, or is a big new expansion whose logo isn't out yet
 const isMain = s => !!s.logo || (s.count >= 100 && s.era !== "Other Promos & Reprints" && !/battle academy|trainer kit/i.test(s.name));
-// which sets the Sets page shows: English, Japanese, or the ones in neither
-const SETLANGS = [["en", "EN", "English"], ["jp", "JP", "Japanese"], ["cn", "CN", "Chinese"]];
-const langOf = s => s.ww ? "cn" : s.jp ? "jp" : "en";
+// which sets the Sets page shows. The ones in neither language (s.ww) are a card
+// or two each, so they're only on Search, under Language exclusives
+const SETLANGS = [["en", "EN", "English"], ["jp", "JP", "Japanese"]];
+const langOf = s => s.ww ? "" : s.jp ? "jp" : "en";
 function viewSets() {
   const n = D.cards.length, at = D.raw.prices || D.raw.catalog;
   setTitle("Cardex", `${n.toLocaleString()} cards · ${D.sets.length} sets${at ? " · prices " + day(at) : ""}`);
@@ -422,7 +423,7 @@ function viewSets() {
       <div class="sfoot"><span>${esc(day(s.date))}</span><span>${s.count.toLocaleString()}${s.code ? " · " + esc(s.code) : ""}</span></div></a>`;
   const fill = () => {
     const words = fold(f.q).split(/\s+/).filter(Boolean);
-    const ok = s => words.every(w => fold(`${s.name} ${s.code || ""} ${s.era} ${s.ww || ""}`).includes(w));
+    const ok = s => words.every(w => fold(`${s.name} ${s.code || ""} ${s.era}`).includes(w));
     for (const b of $("#setlang").children) { b.classList.toggle("on", b.dataset.lang === f.lang); b.setAttribute("aria-pressed", b.dataset.lang === f.lang); }
     const found = D.sets.filter(ok), here = found.filter(s => langOf(s) === f.lang);
     const by = key => here.reduce((m, s) => m.set(key(s), [...(m.get(key(s)) || []), s]), new Map());
@@ -432,12 +433,7 @@ function viewSets() {
       list.innerHTML = `<div class="empty">No ${name} sets match.</div><div class="try">${SETLANGS.map(([k, , t]) => [k, t, found.filter(s => langOf(s) === k).length]).filter(([, , n]) => n)
         .map(([k, t, n]) => `<button class="chip" data-lang="${k}">${t}<span class="n">${n}</span></button>`).join("")}</div>`;
     } else if (f.lang === "jp") list.innerHTML = [...by(s => s.date.slice(0, 4) || "No date")].map(([y, s]) => era(y, tall(s))).join("");
-    // only the cards that were never in English or Japanese, so that's what it says
-    else if (f.lang === "cn") {
-      const {Chinese, ...rest} = Object.fromEntries(by(s => s.ww));
-      list.innerHTML = (Chinese ? era("Chinese exclusives", tall(Chinese)) : "") +
-        (Object.keys(rest).length ? era("Other languages", Object.entries(rest).map(([l, s]) => `<h3>${esc(l)}</h3>${tall(s)}`).join("")) : "");
-    } else {
+    else {
       // sets with a logo by era, then the rest (promos, kits, reprint groups)
       const eras = D.eras.filter(e => !e.jp).map(e => ({name: e.name, sets: e.sets.map(i => D.sets[i]).filter(ok)}));
       const main_ = eras.map(e => [e, e.sets.filter(isMain)]).filter(([, s]) => s.length);

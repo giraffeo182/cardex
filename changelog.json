@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.55.1",
+      "date": "2026-12-26",
+      "title": "No CN button on Sets",
+      "notes": [
+        "Sets has just EN and JP. The cards only printed in Chinese and other languages are on the Search page, under Language exclusives."
+      ]
+    },
+    {
       "version": "2.55.0",
       "date": "2026-12-26",
       "title": "Sets in English, Japanese or Chinese",
