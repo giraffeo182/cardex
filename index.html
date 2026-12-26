@@ -426,9 +426,12 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .form .copyrow .btn { flex: none; }
 
 /* ---- portfolios */
-.pfs { padding: 12px 12px 4px; }
-.wls { padding-top: 4px; align-items: center; }
-.wls > span { font-size: 12.5px; color: var(--muted); flex: none; }
+.pfs { display: flex; gap: 6px; padding: 12px 12px 4px; }
+.pfs .chip { height: 36px; }
+.pfs select.chip { appearance: none; -webkit-appearance: none; flex: 1 1 0; min-width: 0; padding-right: 24px; color: var(--text); text-overflow: ellipsis; overflow: hidden; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-size: 5px 5px; background-position: right 15px center, right 10px center; background-repeat: no-repeat; }
+.pfs select.chip.on { color: var(--accent-ink); }
+.pfs option { background: var(--panel); color: var(--text); font-weight: 400; }
 .wishrow { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .wishrow > span { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .wishrow > span svg { width: 16px; height: 16px; }

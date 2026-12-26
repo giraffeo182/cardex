@@ -2064,9 +2064,11 @@ function viewCol() {
   const setRow = ({s, n, of}) => `<a class="srow" href="#/set/${esc(s.slug)}">
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
       <div class="sbody"><div class="hline"><b>${esc(s.name)}</b><span>${n} / ${of}</span></div><div class="meter"><i style="width:${(n / of * 100).toFixed(1)}%"></i></div></div></a>`;
-  const tabs = `<div class="chips pfs" id="pfs"><button class="chip ${pf ? "" : "on"}" data-pf="">All cards</button>${COL.data.portfolios.map(p =>
-      `<button class="chip ${p.id === pf ? "on" : ""}" data-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-pf-new>+ Portfolio</button></div>
-    <div class="chips pfs wls"><span>Watchlists</span>${COL.data.wishes.map(l => `<a class="chip" href="#/wish/${esc(l.id)}">${esc(l.name)}<span class="n">${l.cards.length.toLocaleString()}</span></a>`).join("")}<button class="chip" data-wish-new>+ Watchlist</button></div>`;
+  // one line: everything, your portfolios, your watchlists
+  const pick = (attr, name, on, all, add) => `<select class="chip ${on ? "on" : ""}" ${attr} aria-label="${name}"><option value="" disabled hidden ${on ? "" : "selected"}>${name}</option>${
+    all.map(([id, t]) => `<option value="${esc(id)}" ${id === on ? "selected" : ""}>${esc(t)}</option>`).join("")}<option value="+">+ New ${add}</option></select>`;
+  const tabs = `<div class="pfs"><button class="chip ${here ? "" : "on"}" data-pf="">All cards</button>${pick("data-pf-pick", "Portfolios", here?.id, COL.data.portfolios.map(p => [p.id, p.name]), "portfolio")}${
+    pick("data-wish-pick", "Watchlists", "", COL.data.wishes.map(l => [l.id, `${l.name} (${l.cards.length.toLocaleString()})`]), "watchlist")}</div>`;
   const linked = pf === CC_PF && ccKey();
   const tools = here ? `<div class="links pftools"><button class="btn" data-pf-rename>Rename</button>${linked ? "" : `<button class="btn" data-pf-delete>Delete portfolio</button>`}</div>` : "";
   const none = linked ? `<div class="empty">Nothing in Card Counter right now.<br>Cards you add there show up here.</div>${tools}` : here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
@@ -2127,11 +2129,20 @@ function newPortfolio() {
   return id;
 }
 function openPortfolio(id) { COL.pf = id || null; store.set("pf", COL.pf); endSelect(); MEM.delete(CUR.path); CUR.path = null; draw(parseHash()); }
+// the two dropdowns at the top of the Collection page. (Naming a new one waits
+// for the phone to have put its list away)
+document.addEventListener("change", e => {
+  const el = e.target, wish = el.matches("[data-wish-pick]"), to = el.value;
+  if (!wish && !el.matches("[data-pf-pick]")) return;
+  const go = id => { if (!wish) return openPortfolio(id); forward = true; location.hash = `#/wish/${id}`; };
+  el.value = wish ? "" : COL.pf || "";
+  if (to !== "+") return go(to);
+  setTimeout(() => { const id = wish ? newWatchlist() : newPortfolio(); if (id) go(id); }, 50);
+});
 document.addEventListener("click", e => {
   const hit = s => e.target.closest(s);
   const tab = hit("[data-pf]");
   if (tab) return openPortfolio(tab.dataset.pf);
-  if (hit("[data-pf-new]")) { const id = newPortfolio(); if (id) openPortfolio(id); return; }
   if (hit("[data-pf-rename]")) {
     const p = portfolio(COL.pf), name = (prompt("New name", p.name) || "").trim().slice(0, 40);
     if (name) { p.name = name; colPersist(); rerender(); }
@@ -2275,7 +2286,6 @@ document.addEventListener("click", e => {
     if (to === "+" && watchlist(id).cards.some(x => x.key === sheetCard.key)) return;
     return wish(sheetCard, id, sheetFin);
   }
-  if (hit("[data-wish-new]")) { const id = newWatchlist(); if (id) { forward = true; location.hash = `#/wish/${id}`; } return; }
   if (!l) return;
   if (hit("[data-wish-rename]")) {
     const name = (prompt("New name", l.name) || "").trim().slice(0, 40);

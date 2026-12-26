@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.43.0",
+      "date": "2026-12-26",
+      "title": "One line at the top of your collection",
+      "notes": [
+        "The top of the Collection page is one line now: All cards, a Portfolios dropdown and a Watchlists dropdown. Making a new one is at the end of each dropdown. With a portfolio open, its dropdown shows its name."
+      ]
+    },
+    {
       "version": "2.42.0",
       "date": "2026-12-26",
       "title": "Your cards are right under the graph",
