@@ -322,7 +322,7 @@ let forward = false, sheetPushed = false;
 function parseHash() {
   const [path, qs] = (location.hash.slice(1) || "/sets").split("?");
   const parts = path.split("/").filter(Boolean);
-  const kind = ["sets", "set", "dex", "mon", "scan", "search", "col", "about", "only", "movers", "wish"].includes(parts[0]) ? parts[0] : "sets";
+  const kind = ["sets", "set", "dex", "mon", "scan", "search", "col", "about", "log", "only", "movers", "wish"].includes(parts[0]) ? parts[0] : "sets";
   return {path: "/" + (parts.length ? parts.join("/") : "sets"), kind, arg: parts[1] ? decodeURIComponent(parts[1]) : null, sub: parts[2] || "",
           card: new URLSearchParams(qs || "").get("c")};
 }
@@ -362,12 +362,14 @@ function draw(r) {
   if (CUR.io) CUR.io.disconnect();
   const tab = {set: "sets", only: "sets", movers: "sets", mon: "dex", wish: "col"}[r.kind] || r.kind;
   for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === tab);
-  $("#back").classList.toggle("hidden", !["set", "mon", "about", "only", "movers", "wish"].includes(r.kind));
+  $("#back").classList.toggle("hidden", !["set", "mon", "about", "log", "only", "movers", "wish"].includes(r.kind));
   $("#info").classList.toggle("hidden", r.kind === "about");
+  $("#news").classList.toggle("hidden", r.kind === "log");
   if (r.kind !== "scan") stopCamera();
   $("#bar").classList.toggle("over", r.kind === "scan");
   if (r.kind === "set") viewSet(r.arg);
   else if (r.kind === "about") viewAbout();
+  else if (r.kind === "log") viewLog();
   else if (r.kind === "mon") viewMon(+r.arg, r.sub);
   else if (r.kind === "only") viewOnly();
   else if (r.kind === "movers") viewMovers();
@@ -409,7 +411,7 @@ function viewSets() {
   const n = D.cards.length, at = D.raw.prices || D.raw.catalog;
   setTitle("Cardex", `${n.toLocaleString()} cards · ${D.sets.length} sets${at ? " · prices " + day(at) : ""}`);
   const f = CUR.f = MEM.get(CUR.path)?.f || {q: ""};
-  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}</div></div>${priceBar()}<div id="moverslink"></div><div id="onlylink"></div><div id="sets"></div>`;
+  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}</div></div><div id="moverslink"></div><div id="onlylink"></div><div id="sets"></div>`;
   const list = $("#sets");
   const tile = s => `<a class="stile" href="#/set/${esc(s.slug)}">
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
@@ -444,27 +446,32 @@ function viewSets() {
   stickyShadow();
 }
 
-/* ================================================================ settings */
+/* ================================================================ settings, and the changelog */
 // changelog.json, next to this script: Cardex's versions, newest first. The
-// gear in the bar gets a dot until the newest one's been seen here.
+// button for it in the bar gets a dot until the newest one's been seen.
 const LOG = {list: null};
 async function loadChangelog() {
   try { LOG.list = (await (await fetch("changelog.json", {cache: "no-cache"})).json()).versions; } catch {}
-  if (CUR.kind === "about") rerender(); else markNew();
+  if (["about", "log"].includes(CUR.kind)) rerender(); else markNew();
 }
 function markNew() {
   const v = LOG.list?.[0]?.version;
-  $("#info").classList.toggle("new", !!v && v !== store.get("seenVersion", null));
+  $("#news").classList.toggle("new", !!v && v !== store.get("seenVersion", null));
 }
 function viewAbout() {
   const top = LOG.list?.[0];
   setTitle("Settings", top ? `Cardex ${top.version}` : "Cardex");
-  if (top) store.set("seenVersion", top.version);
-  main.innerHTML = `${priceBar()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>` + (!LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
-    : `<h2 class="sec">Version history</h2><div class="vers">${LOG.list.map((v, i) => `<div class="ver">
-        <div class="hline"><b>v${esc(v.version)}${i ? "" : `<em class="tag">You're on this</em>`}</b><span>${esc(day(v.date))}</span></div>
-        <h3>${esc(v.title)}</h3><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("")}</div>`);
+  main.innerHTML = `${priceBar()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>`;
   drawOffline(); countOffline();
+}
+function viewLog() {
+  const top = LOG.list?.[0];
+  setTitle("Changelog", top ? `Cardex ${top.version}` : "Cardex");
+  if (top) store.set("seenVersion", top.version);
+  main.innerHTML = !LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
+    : `<div class="vers">${LOG.list.map((v, i) => `<div class="ver">
+        <div class="hline"><b>v${esc(v.version)}${i ? "" : `<em class="tag">You're on this</em>`}</b><span>${esc(day(v.date))}</span></div>
+        <h3>${esc(v.title)}</h3><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("")}</div>`;
 }
 
 /* ================================================================ offline */
@@ -1799,7 +1806,7 @@ document.addEventListener("click", e => {
 /* ---- when prices were last updated, and getting newer ones */
 // The runs put TCGplayer's new prices on Cardex's data branch within about an
 // hour of them coming out (once a day, about 4pm Eastern). The Refresh button
-// on Sets and Settings gets the newest there are, past every cache.
+// in Settings gets the newest there are, past every cache.
 const PR = {busy: false};
 const priceAt = iso => new Date(iso).toLocaleString("en-US", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
 function since(iso) {

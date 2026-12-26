@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.53.0",
+      "date": "2026-12-26",
+      "title": "The changelog gets its own button",
+      "notes": [
+        "The changelog has its own page, with a button at the top right next to Settings. The dot for a new version is on that button now.",
+        "The prices bar with its Refresh button is only in Settings now, not on Sets."
+      ]
+    },
+    {
       "version": "2.52.1",
       "date": "2026-12-26",
       "title": "No refresh button in the top bar",

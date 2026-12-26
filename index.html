@@ -141,9 +141,9 @@ select.sort, .fbtn, .pfs select.chip { appearance: none; -webkit-appearance: non
 /* ---- card grid */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 10px; padding: 0 12px; }
 .card { display: block; min-width: 0; touch-action: manipulation; }
-#info { position: relative; color: var(--muted); }
-#info.new::after { content: ""; position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-.vers { padding: 4px 14px 30px; display: grid; gap: 12px; }
+#info, #news { position: relative; color: var(--muted); }
+#news.new::after { content: ""; position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.vers { padding: 12px 14px 30px; display: grid; gap: 12px; }
 .ver { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
 .ver .hline { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .ver .hline span { font-size: 12px; color: var(--muted); flex: none; }
@@ -541,6 +541,7 @@ body:has(#arrbar) .toast { bottom: calc(var(--bot) + 138px); }
 <header class="bar" id="bar">
   <button class="icon hidden" id="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
   <div class="ttl"><b id="title">Cardex</b><span id="subtitle"></span></div>
+  <a class="icon" id="news" href="#/log" aria-label="Changelog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="3.5" width="15" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg></a>
   <a class="icon" id="info" href="#/about" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="2.8"/><circle cx="12" cy="12" r="6.6"/><path d="M12 2.6v2.8M12 18.6v2.8M2.6 12h2.8M18.6 12h2.8M5.35 5.35l2 2M16.65 16.65l2 2M5.35 18.65l2-2M16.65 7.35l2-2"/></svg></a>
 </header>
 <main id="main"><div class="boot"><div class="spin"></div><div id="bootmsg">Loading every card…</div></div></main>
