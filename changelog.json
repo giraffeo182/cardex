@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.37.0",
+      "date": "2026-12-26",
+      "title": "Pokédex order, and hold a card to move or remove it",
+      "notes": [
+        "New sort: Pokédex, in sets, watchlists, your collection, search and language exclusives. Trainers and Energies come last. The Black Bolt & White Flare list starts in it, from Victini to Genesect.",
+        "New: on a watchlist or in a set, hold a card until they all wiggle. Drag one to move it, or tap its − to remove it. Tap Done when you're finished.",
+        "The order you make is saved as My order in the sort menu, for that list or set only.",
+        "Removing a card from a set only hides it there, and it no longer counts in how much of the set you have. It stays in your collection if you own it, and Put it back at the top of the set undoes it.",
+        "Each watchlist remembers its own sort. Your orders and what you've removed are in your backup file."
+      ]
+    },
+    {
       "version": "2.36.1",
       "date": "2026-12-26",
       "title": "All 156 Unova Pokémon on the Black Bolt & White Flare list",

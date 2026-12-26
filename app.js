@@ -69,14 +69,17 @@ const short = r => SHORT[r] ?? r;
 const rank = r => { const i = RANK.indexOf(r); return i < 0 ? 50 : i; };
 
 const SORTS = {
-  set: [["num", "Number"], ["pd", "Price: high to low"], ["pa", "Price: low to high"], ["name", "Name"]],
+  set: [["num", "Number"], ["dex", "Pokédex"], ["pd", "Price: high to low"], ["pa", "Price: low to high"], ["name", "Name"]],
   mon: [["new", "Newest first"], ["num", "Oldest first"], ["pd", "Price: high to low"], ["pa", "Price: low to high"]],
-  only: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["name", "Name"]],
-  search: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["name", "Name"]],
-  wish: [["add", "Recently added"], ["pd", "Price: high to low"], ["pa", "Price: low to high"], ["set", "Set"], ["name", "Name"]],
+  only: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["dex", "Pokédex"], ["name", "Name"]],
+  search: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["dex", "Pokédex"], ["name", "Name"]],
+  wish: [["add", "Recently added"], ["dex", "Pokédex"], ["pd", "Price: high to low"], ["pa", "Price: low to high"], ["set", "Set"], ["name", "Name"]],
   movers: [],
-  col: [["vd", "Value: high to low"], ["add", "Recently added"], ["pd", "Price: high to low"], ["set", "Set"], ["name", "Name"]],
+  col: [["vd", "Value: high to low"], ["add", "Recently added"], ["pd", "Price: high to low"], ["dex", "Pokédex"], ["set", "Set"], ["name", "Name"]],
 };
+// by the first Pokémon on it, in the National Pokédex (Unova's own goes the same
+// way: Victini, Snivy... Genesect); Trainers and Energies come last
+const dexOf = c => c.dex[0] ?? 1e9;
 // and by how much the price has changed, on every list: see "gains and drops"
 const MOVES = [["gp", "Gainers, %"], ["gd", "Gainers, $"], ["fp", "Fallers, %"], ["fd", "Fallers, $"]];
 // Variants (Poké Ball patterns, staff stamps...), reprints from Prize Packs
@@ -348,8 +351,9 @@ function rerender() {
   syncSheet(parseHash().card);
 }
 function draw(r) {
+  endArrange();
   CUR.path = r.path; CUR.kind = r.kind; CUR.shown = []; CUR.drawn = 0; CUR.f = null;
-  CUR.progress = null; CUR.tile = null; CUR.ver = null; main.onclick = null;
+  CUR.progress = null; CUR.tile = null; CUR.ver = null; CUR.arrange = null; main.onclick = null;
   clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1;
   if (CUR.io) CUR.io.disconnect();
   const tab = {set: "sets", only: "sets", movers: "sets", mon: "dex", wish: "col"}[r.kind] || r.kind;
@@ -806,12 +810,26 @@ function viewSet(slug) {
     if (own[k + 1] && own[k + 1].num === own[k].num) continue;      // after its pattern variants
     for (let j = k; j >= 0 && own[j].num === own[k].num; j--) for (const r of D.repsOf.get(own[j].i) || []) { list.push(r); reps.add(r); }
   }
+  const hide = new Set(setOf(slug).hide), gone = list.filter(c => hide.has(c.id));
   cardList({
+    arrange: {id: slug, from: `out of ${s.name}`, order: () => setOf(slug).order || null, save: order => saveSet(slug, {order}),
+      remove(c) { const {hide = []} = setOf(slug); saveSet(slug, {hide: [...hide, c.id]}); return () => saveSet(slug, {hide}); }},
     hero: `<div class="hero">${s.logo ? `<div class="logo"><img src="${esc(s.logo)}" alt=""></div>` : ""}
-      <div><h1>${esc(s.name)}</h1><div class="sub">${esc(s.era)} · ${esc(day(s.date))}${s.code ? " · " + esc(s.code) : ""} · ${plural(s.count, "card")}</div></div></div><div class="graph" id="setgraph"></div>`,
-    base: list, isRep: c => reps.has(c), kind: "set", placeholder: `Search ${s.name}`, showSet: c => reps.has(c), progress: true,
+      <div><h1>${esc(s.name)}</h1><div class="sub">${esc(s.era)} · ${esc(day(s.date))}${s.code ? " · " + esc(s.code) : ""} · ${plural(s.count, "card")}</div></div></div><div class="graph" id="setgraph"></div>${gone.length ? `<div class="note pad">You took ${plural(gone.length, "card")} out of this set. <button class="link" data-put-back="${esc(slug)}">Put ${gone.length === 1 ? "it" : "them"} back</button></div>` : ""}`,
+    base: list.filter(c => !hide.has(c.id)), isRep: c => reps.has(c), kind: "set", placeholder: `Search ${s.name}`, showSet: c => reps.has(c), progress: true,
   });
 }
+// how you've arranged a set: {order: [card ids], hide: [the ones you took out]}
+const setOf = slug => COL.data.sets[slug] || {};
+function saveSet(slug, now) {
+  const {order, hide} = {...setOf(slug), ...now};
+  if (order || hide?.length) COL.data.sets[slug] = {...(order && {order}), ...(hide?.length && {hide})}; else delete COL.data.sets[slug];
+  colPersist();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-put-back]");
+  if (b) { saveSet(b.dataset.putBack, {hide: []}); rerender(); }
+});
 // every card that was never printed in English, whatever the language
 function viewOnly() {
   setTitle("Language exclusives", "Never printed in English");
@@ -909,13 +927,19 @@ function viewSearch() {
   if (!input.value && !matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
-function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false, eras = false, wish = null}) {
-  const sorts = [...SORTS[kind], ...MOVES], every = base, world = search || eras;
+function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false, eras = false, wish = null, arrange = null}) {
+  const every = base, world = search || eras;
+  // a watchlist keeps its own sort, and so does a set you've put in an order of your own
+  const sorts = () => [...(arrange?.order() ? [["own", "My order"]] : []), ...SORTS[kind]], known = v => [...sorts(), ...MOVES].some(([k]) => k === v);
+  const sortKey = () => arrange && (wish || arrange.order()) ? `sort.${kind}.${arrange.id}` : "sort." + kind;
+  let sorted = l => [...l];
   const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", off: [], rar: [], own: "",
-    sort: sorts.some(([v]) => v === store.get("sort." + kind)) ? store.get("sort." + kind) : sorts[0][0]};
+    sort: [store.get(sortKey()), arrange?.sort, store.get("sort." + kind), [...sorts(), ...MOVES].find(([k]) => k !== "own")[0]].find(known)};
+  if (!known(f.sort)) f.sort = [...SORTS[kind], ...MOVES][0][0];
   const option = ([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`;
+  const options = () => `${sorts().map(option).join("")}<optgroup label="Price change">${MOVES.map(option).join("")}</optgroup>`;
   main.innerHTML = `${hero}<div class="tools">
-      <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${SORTS[kind].map(option).join("")}<optgroup label="Price change">${MOVES.map(option).join("")}</optgroup></select></div>
+      <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${options()}</select></div>
       <div class="chips small hidden" id="moves"></div>${eras ? `<div class="chips" id="eras"></div>` : ""}
       <div class="chips small hidden" id="read"></div><div class="chips hidden" id="langs"></div><div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
     <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>`;
@@ -1023,6 +1047,8 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
       list = [...change.keys()].sort((a, b) => (by(change.get(b)) - by(change.get(a))) * (up ? 1 : -1));
       if (quiet) $("#moves").insertAdjacentHTML("beforeend", `<button class="chip opt ${OPT.rare ? "on" : ""}" data-opt="rare">Rarely sold<span class="n">${quiet.toLocaleString()}</span></button>`);
     } else if (move) list = [];
+    // your own order; ones that came since: first on a watchlist, last in a set
+    const places = f.sort === "own" ? new Map(arrange.order().map((id, i) => [id, i])) : null, place = c => places.get(c.id) ?? (wish ? -1 : 1e9);
     const value = new Map(kind === "col" ? list.map(c => [c, worth(c, copiesHere(c))]) : []);
     const by = {
       pd: (a, b) => (cost(b) ?? -1) - (cost(a) ?? -1),
@@ -1031,9 +1057,11 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
       vd: (a, b) => value.get(b) - value.get(a),
       add: (a, b) => wish ? wish.get(a).i - wish.get(b).i : COL.order.get(a.key) - COL.order.get(b.key),
       set: (a, b) => a.set.i - b.set.i || a.i - b.i,
+      dex: (a, b) => dexOf(a) - dexOf(b),
+      own: (a, b) => place(a) - place(b),
     }[f.sort];
-    if (by) list = [...list].sort(by);
-    else if (f.sort === "new") list = [...list].reverse();
+    sorted = l => by ? [...l].sort(by) : f.sort === "new" ? [...l].reverse() : [...l];
+    if (!move) list = sorted(list);
     // search: the Pokémon whose name it is, to jump to their page
     if (search) {
       const hits = (found?.mons || []).filter(m => m.count).slice(0, 12);
@@ -1063,7 +1091,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   CUR.update = update;
   let t = 0;
   wireSearch(v => { f.q = v; if (search) searchText = v; clearTimeout(t); t = setTimeout(update, search ? 120 : 40); });
-  $(".tools select").onchange = e => { f.sort = e.target.value; store.set("sort." + kind, f.sort); update(); window.scrollTo(0, scrollTop()); };
+  $(".tools select").onchange = e => { f.sort = e.target.value; store.set(sortKey(), f.sort); update(); window.scrollTo(0, scrollTop()); };
   $("#moves").onclick = e => {
     const b = e.target.closest("[data-move]"), o = e.target.closest("[data-opt]");
     if (b) store.set("moveSpan", b.dataset.move);
@@ -1107,6 +1135,10 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     OPT[b.dataset.opt] = !OPT[b.dataset.opt]; store.set("opts", OPT); update();
   };
   $("#grid").onclick = e => {
+    if (ARR.on) {
+      const off = e.target.closest(".rm")?.closest("[data-i]");
+      return off ? CUR.arrange.remove(D.cards[+off.dataset.i]) : undefined;
+    }
     const say = e.target.closest("[data-try]");
     if (say) { const input = $(".tools input"); input.value = say.dataset.try; input.dispatchEvent(new Event("input")); window.scrollTo(0, 0); return; }
     if (e.target.closest("[data-moves-again]")) return update();
@@ -1127,11 +1159,166 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     TAP.i = c.i;
     TAP.t = setTimeout(() => { TAP.t = 0; TAP.i = -1; openCard(c, CUR.ver?.(c)); }, 260);
   };
+  // moving and removing cards (see "holding a card")
+  const redraw = () => {
+    const n = CUR.drawn, y = window.scrollY;
+    update();
+    while (CUR.drawn < Math.min(n, CUR.shown.length)) drawMore();
+    window.scrollTo(0, y);
+  };
+  const setSort = v => { f.sort = v; store.set(sortKey(), v); $(".tools select").innerHTML = options(); };
+  CUR.arrange = arrange && {
+    // (by price change it's only the ones that changed, in the order they did)
+    moves: () => !MOVES.some(([k]) => k === f.sort),
+    remove(c) {
+      const was = base, put = arrange.remove(c);
+      base = base.filter(x => x !== c); ARR.cut = true;
+      redraw();
+      toast(`Took ${c.name} ${arrange.from}`, () => { put(); if (CUR.update === update) { base = was; redraw(); } if (!ARR.on && CUR.kind === kind) rerender(); });
+    },
+    // c now comes right after prev, or before next when it's the first one
+    drop(c, prev, next) {
+      const put = l => { l = l.filter(x => x !== c); l.splice(prev ? l.indexOf(prev) + 1 : next ? l.indexOf(next) : 0, 0, c); return l; };
+      const all = sorted(base), now = put(all), sort = f.sort, order = arrange.order();
+      if (put(CUR.shown).every((x, i) => x === CUR.shown[i])) return;
+      arrange.save(now.map(x => x.id));
+      const at = new Map(now.map((x, i) => [x, i]));
+      sorted = l => [...l].sort((a, b) => at.get(a) - at.get(b));
+      CUR.shown = put(CUR.shown);
+      setSort("own");
+      if (sort !== "own") toast("Saved as My order", () => { arrange.save(order); if (CUR.update !== update) return; setSort(sort); redraw(); });
+    },
+  };
+  if (arrange) holds($("#grid"));
   CUR.io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) drawMore(); }, {rootMargin: "900px"});
   CUR.io.observe($("#more"));
   update();
   stickyShadow();
 }
+/* ---- holding a card: moving and removing them, like the iPhone's home screen */
+// On a watchlist or in a set, hold a card and they all wiggle: drag one to move it,
+// tap its − to take it off, and Done (or going to another page) ends it. A finger
+// has to rest on a card a moment to pick it up, so the page still scrolls.
+// It's the card itself that moves, among the others in the grid, with the
+// others sliding out of its way.
+const ARR = {on: false, cut: false, io: null, finger: 0, hold: 0, down: null, drag: null, lock: 0};
+const HOLD = 450, HOLD_AGAIN = 160, SLACK = 9;
+function startArrange() {
+  if (ARR.on) return;
+  ARR.on = true; ARR.cut = false;
+  clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1;
+  document.activeElement?.blur?.();
+  navigator.vibrate?.(12);
+  $("#grid").classList.add("arrange");
+  // only the ones on the screen wiggle
+  ARR.io = new IntersectionObserver(es => { for (const e of es) e.target.classList.toggle("wig", e.isIntersecting); });
+  arrangeTiles();
+  const bar = document.createElement("div");
+  bar.id = "arrbar"; bar.className = "selbar arrbar";
+  bar.innerHTML = `<b>${CUR.arrange.moves() ? "Drag to move" : "Pick another sort to move cards"}<span>Tap − to remove</span></b><button class="btn primary" data-arr-done>Done</button>`;
+  document.body.append(bar);
+}
+function arrangeTiles() {
+  for (const t of document.querySelectorAll("#grid .card:not(:has(.rm))")) {
+    t.querySelector(".art").insertAdjacentHTML("beforeend", `<span class="rm" role="button" aria-label="Remove ${esc(D.cards[+t.dataset.i].name)}">−</span>`);
+    ARR.io.observe(t);
+  }
+}
+function endArrange() {
+  clearTimeout(ARR.hold); ARR.down = null;
+  if (!ARR.on) return;
+  letGo(false);
+  ARR.on = false; ARR.io?.disconnect(); ARR.io = null;
+  $("#arrbar")?.remove();
+  $("#grid")?.classList.remove("arrange");
+  for (const x of document.querySelectorAll("#grid .rm")) x.remove();
+  for (const x of document.querySelectorAll("#grid .wig")) x.classList.remove("wig");
+}
+function press(e, x, y) {
+  const el = e.target.closest?.("#grid.holds .card");
+  clearTimeout(ARR.hold); ARR.down = null;
+  if (!el || !CUR.arrange || SEL.on || e.target.closest(".rm")) return;
+  ARR.down = {el, x, y};
+  ARR.hold = setTimeout(() => {
+    if (!ARR.down || !el.isConnected) return;
+    startArrange();
+    if (CUR.arrange.moves()) pickUp(el, ARR.down.x, ARR.down.y);
+  }, ARR.on ? HOLD_AGAIN : HOLD);
+}
+function pickUp(el, x, y) {
+  ARR.drag = {el, x, y, dx: x + scrollX - el.offsetLeft, dy: y + scrollY - el.offsetTop, raf: 0};
+  el.classList.add("dragged");
+  follow();
+  const roll = () => {
+    const d = ARR.drag;
+    if (!d) return;
+    const top = $("#bar").offsetHeight + 60, low = innerHeight - 190;
+    const by = d.y < top ? (d.y - top) / 7 : d.y > low ? (d.y - low) / 7 : 0, was = scrollY;
+    if (by) window.scrollBy(0, Math.max(-16, Math.min(16, by)));
+    if (scrollY !== was) follow();
+    d.raf = requestAnimationFrame(roll);
+  };
+  roll();
+}
+// the card to where the finger is, and the others out of its way
+function follow() {
+  const d = ARR.drag, put = () => { d.el.style.transform = `translate(${d.x + scrollX - d.dx - d.el.offsetLeft}px, ${d.y + scrollY - d.dy - d.el.offsetTop}px) scale(1.07)`; };
+  put();
+  if (performance.now() < ARR.lock) return;    // (they're still sliding)
+  const over = document.elementFromPoint(d.x, d.y)?.closest("#grid .card");
+  if (!over || over === d.el) return;
+  const tiles = [...document.querySelectorAll("#grid .card")].filter(t => t !== d.el).map(t => [t, t.getBoundingClientRect()]).filter(([, r]) => r.bottom > -300 && r.top < innerHeight + 300);
+  if (over.compareDocumentPosition(d.el) & Node.DOCUMENT_POSITION_PRECEDING) over.after(d.el); else over.before(d.el);
+  put();
+  for (const [t, r] of tiles) {
+    const n = t.getBoundingClientRect(), x = r.left - n.left, y = r.top - n.top;
+    if (x || y) t.animate([{transform: `translate(${x}px, ${y}px)`}, {transform: "none"}], {duration: 170, easing: "ease-out"});
+  }
+  ARR.lock = performance.now() + 180;
+}
+function letGo(save = true) {
+  clearTimeout(ARR.hold); ARR.down = null;
+  const d = ARR.drag;
+  if (!d) return;
+  ARR.drag = null;
+  cancelAnimationFrame(d.raf);
+  const from = d.el.style.transform, card = t => t?.matches(".card") ? D.cards[+t.dataset.i] : null;
+  d.el.style.transform = ""; d.el.classList.remove("dragged");
+  if (!d.el.isConnected) return;
+  d.el.animate([{transform: from}, {transform: "none"}], {duration: 160, easing: "ease-out"});
+  if (save) CUR.arrange?.drop(card(d.el), card(d.el.previousElementSibling), card(d.el.nextElementSibling));
+}
+// Fingers and the mouse apart: iPhones stop sending pointer events for a finger
+// once they take it for a scroll, and a touch can be kept from being one
+document.addEventListener("touchstart", e => { ARR.finger = Date.now(); if (e.touches.length > 1) return letGo(); press(e, e.touches[0].clientX, e.touches[0].clientY); }, {passive: true});
+function holds(grid) {
+  grid.classList.add("holds");
+  grid.addEventListener("touchmove", e => {
+    const t = e.touches[0];
+    if (ARR.drag) { if (e.cancelable) e.preventDefault(); ARR.drag.x = t.clientX; ARR.drag.y = t.clientY; return follow(); }
+    if (ARR.down && Math.hypot(t.clientX - ARR.down.x, t.clientY - ARR.down.y) > SLACK) { clearTimeout(ARR.hold); ARR.down = null; }
+  }, {passive: false});
+  // (no tap once it's been held)
+  grid.addEventListener("touchend", e => { ARR.finger = Date.now(); if (ARR.drag && e.cancelable) e.preventDefault(); letGo(); }, {passive: false});
+  // neither the browser's own dragging of the picture, nor its menu for it
+  grid.addEventListener("dragstart", e => e.preventDefault());
+  grid.addEventListener("contextmenu", e => { if (!byMouse()) e.preventDefault(); });
+}
+document.addEventListener("touchcancel", () => letGo());
+const byMouse = () => Date.now() - ARR.finger > 1000;       // a tap's followed by made-up mouse events
+document.addEventListener("mousedown", e => { if (e.button === 0 && byMouse()) press(e, e.clientX, e.clientY); });
+document.addEventListener("mousemove", e => {
+  if (ARR.drag) { ARR.drag.x = e.clientX; ARR.drag.y = e.clientY; return follow(); }
+  if (ARR.down && Math.hypot(e.clientX - ARR.down.x, e.clientY - ARR.down.y) > SLACK) { clearTimeout(ARR.hold); ARR.down = null; }
+});
+document.addEventListener("mouseup", () => { if (byMouse()) letGo(); });
+document.addEventListener("click", e => {
+  if (!e.target.closest("[data-arr-done]")) return;
+  endArrange();
+  if (ARR.cut) rerender();                     // the value and the rest at the top
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && ARR.on) endArrange(); });
+
 const TAP = {i: -1, t: 0};
 function markOwned(c) {
   if (owned(c)) return toast(`You already have ${c.name}`);
@@ -1195,6 +1382,7 @@ function drawMore() {
   if (CUR.drawn >= CUR.shown.length) return;
   const next = CUR.shown.slice(CUR.drawn, CUR.drawn + PAGE);
   $("#grid").insertAdjacentHTML("beforeend", next.map(CUR.tile).join(""));
+  if (ARR.on) arrangeTiles();
   CUR.drawn += next.length;
 }
 
@@ -1227,6 +1415,8 @@ function stickyShadow() {
 // "wishes": [{"id", "name", "cards": [{"key", "fin", "at", "p"}]}]: the watchlists
 // (called wishlists at first), cards to keep an eye on, yours or not, so they never count in the collection. A card
 // is on one once, in one version; at and p: when it went on and its price then.
+// "order" on one: the card ids in the order you put them in. "sets": the same for sets,
+// see setOf().
 // prices: your own price for a card TCGplayer has none for.
 const MAX_COPIES = 999;                      // of one card
 const CONDS = [["NM", "Near Mint"], ["LP", "Lightly Played"], ["MP", "Moderately Played"], ["HP", "Heavily Played"], ["DMG", "Damaged"]];
@@ -1279,9 +1469,11 @@ function readCollection(doc) {
   for (const e of cards) for (const x of e.copies) x.pf = x.pf.filter(id => known.has(id));
   const prices = {};
   for (const [k, v] of Object.entries(doc.prices || {})) if (+v > 0) prices[k] = +v;
-  const wishes = (Array.isArray(doc.wishes) ? doc.wishes : []).filter(l => l && l.id && l.name).map(l => ({id: String(l.id), name: String(l.name),
+  const ids = l => Array.isArray(l) && l.length ? l.map(Number).filter(Number.isFinite) : null, sets = {};
+  for (const [slug, x] of Object.entries(doc.sets || {})) if (ids(x?.order) || ids(x?.hide)) sets[slug] = {...(ids(x.order) && {order: ids(x.order)}), ...(ids(x.hide) && {hide: ids(x.hide)})};
+  const wishes = (Array.isArray(doc.wishes) ? doc.wishes : []).filter(l => l && l.id && l.name).map(l => ({id: String(l.id), name: String(l.name), ...(ids(l.order) && {order: ids(l.order)}),
     cards: [...new Map((Array.isArray(l.cards) ? l.cards : []).filter(e => e && e.key).map(e => [String(e.key), {key: String(e.key), fin: FIN[e.fin] ? String(e.fin) : "", at: String(e.at || ""), p: +e.p > 0 ? +e.p : null}])).values()]}));
-  return {v: 2, cards, portfolios, prices, wishes};
+  return {v: 2, cards, portfolios, prices, wishes, sets};
 }
 const COL = {data: null, map: new Map(), order: new Map(), pf: null};
 {
@@ -1905,7 +2097,9 @@ function viewWish(id) {
     </div>
     ${all.length > here.length ? `<div class="note pad">${plural(all.length - here.length, "card")} on it ${all.length - here.length === 1 ? "isn't" : "aren't"} in the catalog any more.</div>` : ""}
     ${tools}`;
-  cardList({hero, base: here.map(x => x.c), kind: "wish", wish: of, placeholder: `Search ${l.name}`, showSet: () => true, filters: false, progress: true, empty: ""});
+  cardList({hero, base: here.map(x => x.c), kind: "wish", wish: of, arrange: {id, sort: id === "bbwf" ? "dex" : null, from: `off ${l.name}`, order: () => l.order || null,
+    save(order) { if (order) l.order = order; else delete l.order; colPersist(); },
+    remove(c) { const was = l.cards; l.cards = was.filter(e => e.key !== c.key); colPersist(); return () => { l.cards = was; colPersist(); }; }}, placeholder: `Search ${l.name}`, showSet: () => true, filters: false, progress: true, empty: ""});
   if (!here.length) for (const q of ["#count", "#grid", ".tools", "#have"]) $(q)?.classList.add("hidden");
   else pastValue(here.map(x => ({c: x.c, fin: x.fin}))).then(past => {
     const el = $("#wishgraph");
@@ -2089,7 +2283,8 @@ document.addEventListener("change", async e => {
     const doc = JSON.parse(await e.target.files[0].text());
     if (!Array.isArray(doc.cards)) throw new Error("it isn't a Cardex backup");
     const next = readCollection(doc), lists = COL.data.wishes.length && Array.isArray(doc.wishes);
-    if (!Array.isArray(doc.wishes)) next.wishes = COL.data.wishes;      // from before there were any: it says nothing of them
+    // (and nor of how you've arranged sets)
+    if (!Array.isArray(doc.wishes)) next.wishes = COL.data.wishes; if (!doc.sets) next.sets = COL.data.sets;      // from before there were any: it says nothing of them
     if ((COL.data.cards.length || lists) && !confirm(`Replace the ${plural(COL.data.cards.length, "card")} here with the ${plural(next.cards.length, "card")} in this backup?${lists ? " Your watchlists are replaced too." : ""}`)) return;
     store.set("col.replaced", COL.data);
     COL.data = next;
