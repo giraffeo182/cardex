@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.36.0",
+      "date": "2026-12-26",
+      "title": "Wishlists are now watchlists",
+      "notes": [
+        "Wishlists are called watchlists, since they're for keeping an eye on cards, whether you own them or not. Everything on them stays.",
+        "On the phone that Card Counter is linked on, there's a new list ready to go: Black Bolt & White Flare IR/SIR, with all 139 Illustration Rares and 14 Special Illustration Rares from the two sets."
+      ]
+    },
+    {
       "version": "2.35.0",
       "date": "2026-12-26",
       "title": "Wishlists, and the biggest gainers and fallers",

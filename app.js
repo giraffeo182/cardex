@@ -53,7 +53,7 @@ const ICON = {
   prev: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>`,
   next: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
-  star: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg>`,
+  eye: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
   check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
 };
 
@@ -150,6 +150,7 @@ function setData(doc) {
   for (const g of doc.gens) for (const [n, name, count] of g.mons) mons.set(n, {n, name, count, gen: g.gen, region: g.region});
   D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, byKey, mons, same, japan, prints, cameos, pictured, gens: doc.gens, eras: doc.eras};
   applyMyPrices();
+  ownersLists();
   Search.use(D);
 }
 // Where a card's price comes from (build_dex.py): 0 TCGplayer's market price,
@@ -1223,8 +1224,8 @@ function stickyShadow() {
 // not entered), its condition, its version (a letter of FIN, "" for the card's
 // usual one), the portfolios it's in, and its grade if it's a slab. A copy can be in
 // any number of portfolios and still counts once in the whole collection.
-// "wishes": [{"id", "name", "cards": [{"key", "fin", "at", "p"}]}]: the wishlists,
-// cards you don't have (or not yet), so they never count in the collection. A card
+// "wishes": [{"id", "name", "cards": [{"key", "fin", "at", "p"}]}]: the watchlists
+// (called wishlists at first), cards to keep an eye on, yours or not, so they never count in the collection. A card
 // is on one once, in one version; at and p: when it went on and its price then.
 // prices: your own price for a card TCGplayer has none for.
 const MAX_COPIES = 999;                      // of one card
@@ -1709,7 +1710,7 @@ function viewCol() {
       <div class="sbody"><div class="hline"><b>${esc(s.name)}</b><span>${n} / ${of}</span></div><div class="meter"><i style="width:${(n / of * 100).toFixed(1)}%"></i></div></div></a>`;
   const tabs = `<div class="chips pfs" id="pfs"><button class="chip ${pf ? "" : "on"}" data-pf="">All cards</button>${COL.data.portfolios.map(p =>
       `<button class="chip ${p.id === pf ? "on" : ""}" data-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-pf-new>+ Portfolio</button></div>
-    <div class="chips pfs wls"><span>Wishlists</span>${COL.data.wishes.map(l => `<a class="chip" href="#/wish/${esc(l.id)}">${esc(l.name)}<span class="n">${l.cards.length.toLocaleString()}</span></a>`).join("")}<button class="chip" data-wish-new>+ Wishlist</button></div>`;
+    <div class="chips pfs wls"><span>Watchlists</span>${COL.data.wishes.map(l => `<a class="chip" href="#/wish/${esc(l.id)}">${esc(l.name)}<span class="n">${l.cards.length.toLocaleString()}</span></a>`).join("")}<button class="chip" data-wish-new>+ Watchlist</button></div>`;
   const linked = pf === CC_PF && ccKey();
   const tools = here ? `<div class="links pftools"><button class="btn" data-pf-rename>Rename</button>${linked ? "" : `<button class="btn" data-pf-delete>Delete portfolio</button>`}</div>` : "";
   const none = linked ? `<div class="empty">Nothing in Card Counter right now.<br>Cards you add there show up here.</div>${tools}` : here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
@@ -1820,11 +1821,11 @@ document.addEventListener("click", e => {
   if (hit("[data-restore]")) return $("#restore").click();
 });
 
-/* ---- wishlists: cards you don't have */
-const wishlist = id => COL.data.wishes.find(l => l.id === id) || null;
+/* ---- watchlists: cards to keep an eye on */
+const watchlist = id => COL.data.wishes.find(l => l.id === id) || null;
 const wishPrice = (c, fin) => condPrice(c, "NM", undefined, fin).p;
-function newWishlist(name) {
-  name = (name || prompt("Name the wishlist, like Grails or Card show") || "").trim().slice(0, 40);
+function newWatchlist(name) {
+  name = (name || prompt("Name the watchlist, like Grails or Card show") || "").trim().slice(0, 40);
   if (!name) return null;
   const same = COL.data.wishes.find(l => l.name.toLowerCase() === name.toLowerCase());
   if (same) { toast(`You already have ${same.name}`); return same.id; }
@@ -1842,21 +1843,34 @@ function setWishes(l, cards) {
 }
 // on the list, or off it when it's there already; another version takes its place
 function wish(c, id, fin) {
-  const l = wishlist(id), was = l.cards, had = was.find(e => e.key === c.key), e = {key: c.key, fin: finOf(c, fin), at: new Date().toISOString().slice(0, 10), p: wishPrice(c, fin)};
+  const l = watchlist(id), was = l.cards, had = was.find(e => e.key === c.key), e = {key: c.key, fin: finOf(c, fin), at: new Date().toISOString().slice(0, 10), p: wishPrice(c, fin)};
   const off = had && finOf(c, had.fin) === e.fin;
   setWishes(l, off ? was.filter(x => x !== had) : had ? was.map(x => x === had ? e : x) : [e, ...was]);
   toast(off ? `Took ${c.name} off ${l.name}` : had ? `${l.name} has the ${FIN[e.fin || c.fin[0][0]][1]} now` : `Put ${c.name} on ${l.name}`, () => setWishes(l, was));
 }
 // in a card's close-up: the lists, lit when this version's on them
 function wishBox(c) {
-  if (!COL.data.wishes.length) return `<button class="btn wide" data-wish="first">${ICON.star} Add to wishlist</button>`;
-  return `<div class="wishrow"><span>${ICON.star} Wishlists</span><div class="chips small">${COL.data.wishes.map(l => {
+  if (!COL.data.wishes.length) return `<button class="btn wide" data-wish="first">${ICON.eye} Add to watchlist</button>`;
+  return `<div class="wishrow"><span>${ICON.eye} Watchlists</span><div class="chips small">${COL.data.wishes.map(l => {
     const e = l.cards.find(x => x.key === c.key), on = e && finOf(c, e.fin) === sheetFin;
     return `<button class="chip opt ${on ? "on" : ""}" aria-pressed="${!!on}" data-wish="${esc(l.id)}">${esc(l.name)}${e && !on ? `<span class="n">has ${FIN[finOf(c, e.fin) || c.fin[0][0]][1]}</span>` : ""}</button>`;
-  }).join("")}<button class="chip" data-wish="+">+ Wishlist</button></div></div>`;
+  }).join("")}<button class="chip" data-wish="+">+ Watchlist</button></div></div>`;
+}
+// A list the owner asked for, put on their phone once (the one Card Counter's linked
+// on): every Illustration Rare and Special Illustration Rare of Black Bolt and White Flare
+function ownersLists() {
+  if (!ccKey() || store.get("bbwf", false)) return;
+  const cards = ["black-bolt", "white-flare"].flatMap(g => D.bySet[D.bySlug.get(g)?.i] || []).filter(c => /^(Special )?Illustration Rare$/.test(c.r));
+  if (!cards.length) return;
+  // (the name the first button gave a list on its first day)
+  for (const l of COL.data.wishes) if (l.name === "Wishlist") l.name = "Watchlist";
+  const at = new Date().toISOString().slice(0, 10);
+  COL.data.wishes.push({id: "bbwf", name: "Black Bolt & White Flare IR/SIR", cards: cards.map(c => ({key: c.key, fin: "", at, p: wishPrice(c, "")}))});
+  colPersist();
+  store.set("bbwf", true);
 }
 function viewWish(id) {
-  const l = wishlist(id);
+  const l = watchlist(id);
   if (!l) return location.replace("#/col");
   const all = l.cards.map((e, i) => ({...e, i, c: D.byKey.get(e.key)})), here = all.filter(x => x.c), of = new Map(here.map(x => [x.c, x]));
   let cost = 0, left = 0, was = 0, then = 0, since = 0, top = null;
@@ -1868,14 +1882,14 @@ function viewWish(id) {
     if (!top || v > top.v) top = {v, name: c.name};
   }
   const have = here.filter(x => owned(x.c)), up = then - was;
-  setTitle(l.name, `Wishlist · ${plural(here.length, "card")}`);
-  const tools = `<div class="links pftools">${have.length ? `<button class="btn" data-wish-got>Take off the ${have.length === 1 ? "one" : have.length.toLocaleString()} you have</button>` : ""}<button class="btn" data-wish-rename>Rename</button><button class="btn" data-wish-delete>Delete wishlist</button></div>`;
-  const hero = !here.length ? `<div class="empty">Nothing on ${esc(l.name)} yet.<br>Open any card and tap <b>${esc(l.name)}</b> under Wishlists.</div>${tools}` : `
+  setTitle(l.name, `Watchlist · ${plural(here.length, "card")}`);
+  const tools = `<div class="links pftools">${have.length ? `<button class="btn" data-wish-got>Take off the ${have.length === 1 ? "one" : have.length.toLocaleString()} you have</button>` : ""}<button class="btn" data-wish-rename>Rename</button><button class="btn" data-wish-delete>Delete watchlist</button></div>`;
+  const hero = !here.length ? `<div class="empty">Nothing on ${esc(l.name)} yet.<br>Open any card and tap <b>${esc(l.name)}</b> under Watchlists.</div>${tools}` : `
     <div class="total"><div class="k">${esc(l.name)}</div><div class="v">${money(cost)}</div>
-      <div class="sub">${here.length === 1 ? "What it costs" : `What all ${here.length.toLocaleString()} cost`}, Near Mint · prices ${esc(day(D.raw.prices))}</div></div>
+      <div class="sub">${here.length === 1 ? "What it's worth" : `What all ${here.length.toLocaleString()} are worth`}, Near Mint · prices ${esc(day(D.raw.prices))}</div></div>
     <div class="graph" id="wishgraph"></div>
     <div class="stats">
-      <div class="stat"><div class="k">Left to buy</div><div class="v">${money(left)}</div><div class="s">${plural(here.length - have.length, "card")} you don't have</div></div>
+      <div class="stat"><div class="k">Ones you don't have</div><div class="v">${money(left)}</div><div class="s">${plural(here.length - have.length, "card")}</div></div>
       <div class="stat"><div class="k">Since you added them</div><div class="v ${up > .004 ? "up" : up < -.004 ? "down" : ""}">${since ? signed(up) : "—"}</div><div class="s">${since ? `were ${money(was)}` : "No prices yet"}</div></div>
       <div class="stat"><div class="k">Top card</div><div class="v">${money(top.v || null)}</div><div class="s">${esc(top.name)}</div></div>
       <div class="stat"><div class="k">You have</div><div class="v">${have.length.toLocaleString()} of ${here.length.toLocaleString()}</div><div class="s">in your collection</div></div>
@@ -1886,26 +1900,26 @@ function viewWish(id) {
   if (!here.length) for (const q of ["#count", "#grid", ".tools", "#have"]) $(q)?.classList.add("hidden");
   else pastValue(here.map(x => ({c: x.c, fin: x.fin}))).then(past => {
     const el = $("#wishgraph");
-    if (el && past && CUR.kind === "wish" && CUR.path === "/wish/" + id) drawGraph(el, "Cost over time", past.pts, `What the ${plural(here.length, "card")} on it now ${here.length === 1 ? "was" : "were"} worth.${flatNote(past, here.length)}`);
+    if (el && past && CUR.kind === "wish" && CUR.path === "/wish/" + id) drawGraph(el, "Value over time", past.pts, `What the ${plural(here.length, "card")} on it now ${here.length === 1 ? "was" : "were"} worth.${flatNote(past, here.length)}`);
   });
 }
 document.addEventListener("click", e => {
-  const hit = s => e.target.closest(s), l = CUR.kind === "wish" ? wishlist(parseHash().arg) : null;
+  const hit = s => e.target.closest(s), l = CUR.kind === "wish" ? watchlist(parseHash().arg) : null;
   const b = hit("[data-wish]");
   if (b && sheetCard) {
-    const to = b.dataset.wish, id = to === "first" ? newWishlist("Wishlist") : to === "+" ? newWishlist() : to;
+    const to = b.dataset.wish, id = to === "first" ? newWatchlist("Watchlist") : to === "+" ? newWatchlist() : to;
     if (!id) return;
     // (a name that's taken: it may be on that one already, and this isn't to take it off)
-    if (to === "+" && wishlist(id).cards.some(x => x.key === sheetCard.key)) return;
+    if (to === "+" && watchlist(id).cards.some(x => x.key === sheetCard.key)) return;
     return wish(sheetCard, id, sheetFin);
   }
-  if (hit("[data-wish-new]")) { const id = newWishlist(); if (id) { forward = true; location.hash = `#/wish/${id}`; } return; }
+  if (hit("[data-wish-new]")) { const id = newWatchlist(); if (id) { forward = true; location.hash = `#/wish/${id}`; } return; }
   if (!l) return;
   if (hit("[data-wish-rename]")) {
     const name = (prompt("New name", l.name) || "").trim().slice(0, 40);
     if (name) { l.name = name; colPersist(); rerender(); }
   } else if (hit("[data-wish-delete]")) {
-    if (l.cards.length && !confirm(`Delete the wishlist ${l.name} and the ${plural(l.cards.length, "card")} on it?`)) return;
+    if (l.cards.length && !confirm(`Delete the watchlist ${l.name} and the ${plural(l.cards.length, "card")} on it?`)) return;
     COL.data.wishes = COL.data.wishes.filter(x => x !== l);
     colPersist();
     location.replace("#/col");
@@ -1998,6 +2012,7 @@ async function ccLink(key, keep) {
     store.set("ccKey", keep); CC.form = false; CC.last = Date.now();
     const said = ccSaid(ccApply(list));
     store.set("ccAt", Date.now());
+    ownersLists();
     toast(`Card Counter is linked${said ? `: ${said}` : ""}`);
   } catch (e) { CC.err = e.message; }
   CC.busy = false;
@@ -2066,7 +2081,7 @@ document.addEventListener("change", async e => {
     if (!Array.isArray(doc.cards)) throw new Error("it isn't a Cardex backup");
     const next = readCollection(doc), lists = COL.data.wishes.length && Array.isArray(doc.wishes);
     if (!Array.isArray(doc.wishes)) next.wishes = COL.data.wishes;      // from before there were any: it says nothing of them
-    if ((COL.data.cards.length || lists) && !confirm(`Replace the ${plural(COL.data.cards.length, "card")} here with the ${plural(next.cards.length, "card")} in this backup?${lists ? " Your wishlists are replaced too." : ""}`)) return;
+    if ((COL.data.cards.length || lists) && !confirm(`Replace the ${plural(COL.data.cards.length, "card")} here with the ${plural(next.cards.length, "card")} in this backup?${lists ? " Your watchlists are replaced too." : ""}`)) return;
     store.set("col.replaced", COL.data);
     COL.data = next;
     colIndex(); colPersist(); applyMyPrices();
