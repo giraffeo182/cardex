@@ -457,7 +457,7 @@ function viewAbout() {
   const top = LOG.list?.[0];
   setTitle("Settings", top ? `Cardex ${top.version}` : "Cardex");
   if (top) store.set("seenVersion", top.version);
-  main.innerHTML = `${priceBar()}${ccPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>` + (!LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
+  main.innerHTML = `${priceBar()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div><h2 class="sec">Offline</h2><div id="offline"></div>` + (!LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
     : `<h2 class="sec">Version history</h2><div class="vers">${LOG.list.map((v, i) => `<div class="ver">
         <div class="hline"><b>v${esc(v.version)}${i ? "" : `<em class="tag">You're on this</em>`}</b><span>${esc(day(v.date))}</span></div>
         <h3>${esc(v.title)}</h3><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("")}</div>`);
@@ -1727,19 +1727,19 @@ function slabNote(c, x) {
   if (slab === "own") out.unshift(`Counted at your own value, ${money(p)}.`);
   else if (!s) {
     const till = p != null ? ` Counted at about ${money(p)}, what it's worth ungraded, unless you put in your own value.` : " Put in your own value to count it.";
-    out.push((c.x ? "PokeInvest doesn't have this card." : !store.get("slabKey", "") ? "Slab prices need a free key, below." : SL.busy ? "Looking up what it sells for…" : slabsOff() ? esc(SL.err.text)
+    out.push((c.x ? "PokeInvest doesn't have this card." : !store.get("slabKey", "") ? `Slab prices can be turned on in <a href="#/about">Settings</a>.` : SL.busy ? "Looking up what it sells for…" : slabsOff() ? esc(SL.err.text)
       : got?.no === "card" ? "PokeInvest doesn't have this card." : got?.no === "version" ? "PokeInvest doesn't have prices for this version." : got ? `No ${name} sales found.` : "No price yet.") + till);
   }
   return out.join(" ") + cert;
 }
 const keyForm = () => `<div class="form"><div class="note">Get a <a href="https://www.pokeinvest.io/data-api/free" target="_blank" rel="noopener">free key from PokeInvest ↗</a> with your email, then paste it here. It stays on this phone.</div>
     <div class="copyrow"><input data-slab-key placeholder="PokeInvest key" aria-label="PokeInvest key" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn" data-slab-save>Save</button></div></div>`;
-// on the Collection page, once there's a slab
-const slabPanel = () => (store.get("slabKey", "") || allSlabs().length) ? `<div class="panel" id="slabpanel">${slabPanelIn()}</div>` : "";
+// on the Settings page
 function slabPanelIn() {
-  const n = allSlabs().length, use = store.get("slabUse", null), key = store.get("slabKey", "");
-  if (!key) return `<div><b>Slab prices</b></div><div class="muted">${plural(n, "slab")} counted at the ungraded price or your own value.</div>${keyForm()}`;
-  return `<div><b>Slab prices</b></div><div class="muted">${SL.busy ? "Looking up slab prices…" : SL.err && Date.now() < SL.err.till ? `<span class="err">${esc(SL.err.text)}</span>` : `${BY}, looked up about once a week.`}${
+  const use = store.get("slabUse", null), key = store.get("slabKey", "");
+  if (!key) return `<div><b>eBay sold prices</b> <span class="muted">Optional</span></div><div class="muted">Shows on each card what it last sold for on eBay, and what your slabs are worth. Without it, every card still has its eBay sold and PriceCharting buttons.</div>
+    <details class="older"><summary>Turn on</summary>${keyForm()}</details>`;
+  return `<div><b>eBay sold prices</b> <span class="muted">On</span></div><div class="muted">${SL.busy ? "Looking up slab prices…" : SL.err && Date.now() < SL.err.till ? `<span class="err">${esc(SL.err.text)}</span>` : `${BY}. Cards over $${EBAY_FROM} and yours are looked up as you open them, slabs about once a week.`}${
     use?.month === new Date().toISOString().slice(0, 7) ? ` ${use.used.toLocaleString()} of ${use.of.toLocaleString()} lookups used this month.` : ""}</div>
     <div class="links"><button class="btn" data-slab-change>Change key</button><button class="btn" data-slab-remove>Remove key</button></div>`;
 }
@@ -1748,6 +1748,7 @@ function saveSlabKey(key) {
   store.set("slabKey", key); store.set("slabUse", null); slabError(null);
   if (sheetCard) { $("#ownbox").innerHTML = ownBox(sheetCard); $("#ebaysales").innerHTML = ebayBox(sheetCard); if (key) loadEbay(sheetCard, true); }
   if (CUR.kind === "col") rerender();
+  if ($("#slabpanel")) $("#slabpanel").innerHTML = slabPanelIn();
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-slab-save]");
@@ -1757,7 +1758,7 @@ document.addEventListener("click", e => {
     saveSlabKey(key); loadSlabs(allSlabs(), true);
     return toast("Key saved on this phone");
   }
-  if (e.target.closest("[data-slab-change]")) { $("#slabpanel").innerHTML = `<div><b>Slab prices</b></div>${keyForm()}`; return $("#slabpanel input").focus(); }
+  if (e.target.closest("[data-slab-change]")) { $("#slabpanel").innerHTML = `<div><b>eBay sold prices</b></div>${keyForm()}`; return $("#slabpanel input").focus(); }
   if (e.target.closest("[data-slab-remove]") && confirm("Remove your PokeInvest key from this phone? The prices it found stay, but won't update.")) saveSlabKey("");
 });
 
@@ -1955,7 +1956,7 @@ function viewCol() {
       <div class="stat"><div class="k">Top card</div><div class="v">${money(best.p)}</div><div class="s">${esc(best.name)}</div></div>
     </div>
     ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}
-    ${tools}${slabPanel()}${here ? "" : backupPanel()}
+    ${tools}${here ? "" : backupPanel()}
     <h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     <div class="sechead"><h2 class="sec">${here ? "Cards" : "Your cards"}</h2><button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button></div>`);
@@ -2354,7 +2355,6 @@ function ownBox(c) {
         <label class="paid"><span>Paid</span><span class="field">$<input data-copy="${i}" inputmode="decimal" placeholder="0.00" value="${x.paid != null ? x.paid.toFixed(2) : ""}"></span></label>
         ${many ? `<button class="copyx" data-copy-del="${i}" aria-label="Remove copy ${i + 1}">${ICON.x}</button>` : ""}</div>
         ${x.gr ? slab(x, i) : ""}${c.fin ? `<div class="copyrow"><label class="paid"><span>Version</span><select data-copy-fin="${i}">${c.fin.map(([k], n) => `<option value="${n ? k : ""}" ${finOf(c, x.fin) === (n ? k : "") ? "selected" : ""}>${FIN[k][1]}</option>`).join("")}</select></label></div>` : ""}${pfs(x, i)}</div>`).join("")}
-      ${e.copies.some(x => x.gr) && !c.x && !store.get("slabKey", "") ? keyForm() : ""}
       <div class="note" id="own-note">${ownNote(c)}</div></div>`;
 }
 function ownNote(c) {
@@ -3314,7 +3314,7 @@ function drawSheet(c) {
 // below is about the one picked
 const verName = (c, fin = sheetFin) => c.fin ? FIN[finOf(c, fin) || c.fin[0][0]][1] : "";
 const isStamped = (c, fin = sheetFin) => !!STAMPED[c.set.slug] && verName(c, fin) === "Reverse holo";
-const verTabs = c => !(c.fin?.length > 1) ? "" : `<div class="vers" role="group" aria-label="Version">${c.fin.map(([k], i) => {
+const verTabs = c => !(c.fin?.length > 1) ? "" : `<div class="vtabs" role="group" aria-label="Version">${c.fin.map(([k], i) => {
   const fin = i ? k : "", {p, est} = condPrice(c, "NM", undefined, fin), on = sheetFin === fin;
   return `<button class="${on ? "on" : ""}" aria-pressed="${on}" data-fin="${fin}"><b>${FIN[k][1]}${isStamped(c, fin) ? ", stamped" : ""}</b><span>${est && p != null ? "~" : ""}${money(p)}</span></button>`;
 }).join("")}</div>`;
@@ -3654,7 +3654,7 @@ function ebayBox(c) {
   }
   if (EB.busy === slabKey(c, sheetFin)) return `${head}<div class="note why">Looking up eBay's sales…</div>`;
   if (got) return `${head}<div class="note why">${got.no === "card" ? "PokeInvest doesn't have this card" : got.no === "version" ? "PokeInvest doesn't have this version" : "No sales in the past year at PokeInvest"}. Try ${site}.</div>`;
-  if (!store.get("slabKey", "")) return `${head}<details class="older setup"><summary>Show eBay's sales here</summary><div class="form"><div class="note">PokeInvest keeps track of what sells on eBay, by version. It takes a free key, once.</div>${keyForm()}</div></details>`;
+  if (!store.get("slabKey", "")) return "";      // that's set up in Settings, by whoever wants it
   if (slabsOff()) return `${head}<div class="note why">${esc(SL.err.text)} There's also ${site}.</div>`;
   return `${head}<button class="btn" data-sales>Look up eBay's sales</button>`;
 }

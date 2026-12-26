@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.39.2",
+      "date": "2026-12-26",
+      "title": "No more key box on cards",
+      "notes": [
+        "The box asking for a PokeInvest key is gone from card pages. eBay sold prices are optional, and there's one place to turn them on: Settings. Slab prices moved there too, from the Collection page.",
+        "Fixed: the version history in Settings looked wrong since 2.38.0."
+      ]
+    },
+    {
       "version": "2.39.1",
       "date": "2026-12-26",
       "title": "Sold photos are back on top",
