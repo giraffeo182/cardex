@@ -1883,6 +1883,7 @@ function drawGraph(el, title, pts, note = "") {
   const head = `<b>${money(now)}</b> <span class="${way}">${signed(now - was)}${was >= .01 ? ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toLocaleString()}%)` : ""}</span> <span>${words || "since " + esc(day(p[0][0]))}</span>`;
   el.querySelector(".gv").innerHTML = head;
   GRAPH.set(el, {title, pts, note, p, X, Y, head});
+  graphTouch(el);
   graphRest(el);
 }
 const graphAt = t => { const el = t.closest?.(".graph"); return el && GRAPH.has(el) ? [el, GRAPH.get(el)] : []; };
@@ -1911,33 +1912,61 @@ function graphRest(el) {
   for (const x of el.querySelectorAll(".gx, .gdot")) x.classList.add("hidden");
   el.querySelector(".gv").innerHTML = g.head;
 }
-// a finger (or the mouse) along it: what it was worth then. On a set or a
-// watchlist, the cards go to that date too, and stay there. Not from the first
-// touch, as that may be the start of a scroll: once it goes sideways, or lifts
-const PRESS = {id: null, x: 0, was: "", on: false};
-function graphRead(e) {
-  const plot = e.target.closest?.(".gplot"), [el, g] = plot ? graphAt(plot) : [];
-  if (!g) return;
-  const box = plot.getBoundingClientRect(), x = (e.clientX - box.left) / box.width * 100;
-  const at = g.p.reduce((a, b) => Math.abs(g.X(b[0]) - x) < Math.abs(g.X(a[0]) - x) ? b : a);
-  if (e.type === "pointerdown") Object.assign(PRESS, {id: e.pointerId, x: e.clientX, was: CUR.then || "", on: false});
+// a finger or the mouse along it: what it was worth then. On a set or a
+// watchlist, the cards go to that date too, and stay there
+const nearest = (g, plot, clientX) => {
+  const box = plot.getBoundingClientRect(), x = (clientX - box.left) / box.width * 100;
+  return g.p.reduce((a, b) => Math.abs(g.X(b[0]) - x) < Math.abs(g.X(a[0]) - x) ? b : a);
+};
+const PRESS = {on: false};                   // a finger or the mouse button is down on one
+function graphTo(el, plot, clientX, keep) {
+  const g = GRAPH.get(el), at = g && nearest(g, plot, clientX);
+  if (!at) return;
   graphMark(el, g, at);
-  if (!listGraph(el) || PRESS.id !== e.pointerId) return;
-  if (Math.abs(e.clientX - PRESS.x) > 6 || e.type === "pointerup") PRESS.on = true;
-  if (PRESS.on) setThen(at[0] === g.p[g.p.length - 1][0] ? "" : at[0]);
+  if (keep && listGraph(el)) setThen(at[0] === g.p[g.p.length - 1][0] ? "" : at[0]);
 }
-function graphLeave(e) {
-  const plot = e.target.closest?.(".gplot"), [el, g] = plot ? graphAt(plot) : [];
-  if (!g || plot.contains(e.relatedTarget)) return;
-  graphRest(el);
+// Fingers by touch events, not pointer events: an iPhone calls those off as soon
+// as it takes a slide for a scroll, and only a touch can be kept from being one.
+// Going sideways is a slide, and from then on the page doesn't scroll. Up or
+// down is a scroll, which leaves the date as it was
+function graphTouch(el) {
+  const plot = el.querySelector(".gplot");
+  let from = null, way = "";
+  plot.addEventListener("touchstart", e => {
+    if (e.touches.length > 1) { from = null; PRESS.on = false; return graphRest(el); }
+    from = {clientX: e.touches[0].clientX, clientY: e.touches[0].clientY}; way = ""; PRESS.on = true;
+    graphTo(el, plot, from.clientX, false);
+  }, {passive: true});
+  plot.addEventListener("touchmove", e => {
+    if (!from) return;
+    const t = e.touches[0], dx = Math.abs(t.clientX - from.clientX), dy = Math.abs(t.clientY - from.clientY);
+    if (!way && Math.max(dx, dy) > 5) way = dx >= dy ? "slide" : "scroll";
+    if (way === "scroll") { from = null; PRESS.on = false; return graphRest(el); }
+    if (way && e.cancelable) e.preventDefault();
+    graphTo(el, plot, t.clientX, !!way);
+  }, {passive: false});
+  plot.addEventListener("touchend", e => {
+    if (!from) return;
+    graphTo(el, plot, e.changedTouches[0].clientX, true);
+    from = null; PRESS.on = false;
+    graphRest(el);
+  });
+  // (called off: a slide keeps the date it had got to)
+  plot.addEventListener("touchcancel", () => { from = null; PRESS.on = false; graphRest(el); });
 }
-document.addEventListener("pointerdown", graphRead);
-document.addEventListener("pointermove", graphRead);
-document.addEventListener("pointerup", e => { if (PRESS.id === e.pointerId) graphRead(e); PRESS.id = null; });
-document.addEventListener("pointerout", graphLeave);
-document.addEventListener("pointercancel", e => {
-  if (PRESS.id === e.pointerId) { PRESS.id = null; if (PRESS.on) setThen(PRESS.was); }      // it was a scroll
-  graphLeave(e);
+const byFinger = e => e.pointerType === "touch";
+function graphMouse(e) {
+  const plot = !byFinger(e) && e.target.closest?.(".gplot"), [el] = plot ? graphAt(plot) : [];
+  if (!el) return;
+  if (e.type === "pointerdown") PRESS.on = true;
+  graphTo(el, plot, e.clientX, PRESS.on);
+}
+document.addEventListener("pointerdown", graphMouse);
+document.addEventListener("pointermove", graphMouse);
+document.addEventListener("pointerup", e => { if (!byFinger(e)) PRESS.on = false; });
+document.addEventListener("pointerout", e => {
+  const plot = !byFinger(e) && e.target.closest?.(".gplot"), [el] = plot ? graphAt(plot) : [];
+  if (el && !plot.contains(e.relatedTarget)) graphRest(el);
 });
 
 /* ---- a set or watchlist on an earlier date ----
@@ -1980,7 +2009,7 @@ function showThen(tiles = $("#grid")?.querySelectorAll(".card[data-i]") || []) {
       late ? `<div class="s">${late.toLocaleString()} had no price yet, counted at ${late === 1 ? "its" : "their"} first.</div>` : ""}${flat ? `<div class="s">${flat.toLocaleString()} with no past prices, counted at today's.</div>` : ""}</div>
       <button class="btn" data-then-off>Back to today</button>`;
   }
-  for (const id of ["#setgraph", "#wishgraph"]) if ($(id) && PRESS.id === null) graphRest($(id));
+  for (const id of ["#setgraph", "#wishgraph"]) if ($(id) && !PRESS.on) graphRest($(id));
 }
 // the graph over a list of cards. One too short to draw has no dates to go to
 function drawListGraph(el, title, past, note) {

@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.40.2",
+      "date": "2026-12-26",
+      "title": "The line on the graph stays put",
+      "notes": [
+        "Fixed: on a set's or watchlist's graph, the line could disappear when you let go, and the cards went back to today's prices. That happened when the phone took the slide for a scroll. Now a slide sideways keeps its date, and the page doesn't scroll during it."
+      ]
+    },
+    {
       "version": "2.40.1",
       "date": "2026-12-26",
       "title": "A card's graph is right under its price",
