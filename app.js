@@ -1875,23 +1875,27 @@ async function pastValue(items, from = "") {
 }
 // draws it into el, with buttons for how far back; draw() again on a resize isn't needed
 const GRAPH = new WeakMap();
+// your collection's, a portfolio's or a watchlist's has no heading of its own: how
+// much it's changed goes beside the total over it, and the total stays today's
+const besideTotal = el => el.matches("#wishgraph, #colline") ? $("#tchange") : null;
+const changeSince = (was, now, d) => { const n = now - was; return `<span class="${n > .004 ? "up" : n < -.004 ? "down" : ""}">${Math.abs(n) < .005 ? "No change" : `${signed(n)}${was >= .01 ? ` (${pctOf({was, now})})` : ""}`}</span><span>since ${esc(day(d))}</span>`; };
 function drawGraph(el, title, pts) {
   if (!el) return;
-  if (pts.length < 3) { el.innerHTML = ""; return; }
+  const beside = !!besideTotal(el);
+  if (pts.length < 3) { el.innerHTML = ""; if (beside) besideTotal(el).innerHTML = ""; return; }
   const age = d => (Date.parse(pts[pts.length - 1][0]) - Date.parse(d)) / 864e5, all = age(pts[0][0]);
   const spans = SPANS.filter(([k, n]) => k === "All" || n < all), want = store.get("span", "1Y"), [key, len, words] = spans.find(([k]) => k === want) || spans[spans.length - 1];
   const p = pts.filter(([d]) => age(d) <= len), vs = p.map(x => x[1]), lo = Math.min(...vs), hi = Math.max(...vs), room = (hi - lo) * .06 || 1;
   const X = d => 100 - age(d) / (age(p[0][0]) || 1) * 100, Y = v => (1 - (v - lo + room) / (hi - lo + 2 * room)) * 100;
   const path = p.map(([d, v]) => `${X(d).toFixed(2)},${Y(v).toFixed(2)}`).join(" L"), usd = v => v >= 100 ? "$" + Math.round(v).toLocaleString("en-US") : money(v);
   const was = vs[0], now = vs[vs.length - 1], pct = Math.round((now / was - 1) * 100), way = now - was > .004 ? "up" : was - now > .004 ? "down" : "";
-  el.innerHTML = `<div class="ghead"><div class="k">${esc(title)}</div><div class="gv"></div></div>
+  el.innerHTML = `${beside ? "" : `<div class="ghead"><div class="k">${esc(title)}</div><div class="gv"></div></div>`}
     <div class="gplot" role="img" aria-label="${esc(title)}: ${usd(was)} on ${esc(day(p[0][0]))}, ${usd(now)} now">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0,100 L${path} L100,100 Z"/><path class="line" d="M${path}"/></svg>
       <span class="gy" style="top:${Y(hi)}%">${usd(hi)}</span>${hi > lo ? `<span class="gy low" style="top:${Y(lo)}%">${usd(lo)}</span>` : ""}<i class="gx hidden"></i><b class="gdot hidden"></b></div>
     <div class="gdays"><span>${esc(day(p[0][0]))}</span><span>Now</span></div>
     ${spans.length > 1 ? `<div class="gspans" role="group" aria-label="How far back">${spans.map(([k]) => `<button class="${k === key ? "on" : ""}" data-span="${k}">${k}</button>`).join("")}</div>` : ""}`;
-  const head = `<b>${money(now)}</b> <span class="${way}">${signed(now - was)}${was >= .01 ? ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toLocaleString()}%)` : ""}</span> <span>${words || "since " + esc(day(p[0][0]))}</span>`;
-  el.querySelector(".gv").innerHTML = head;
+  const head = beside ? changeSince(was, now, p[0][0]) : `<b>${money(now)}</b> <span class="${way}">${signed(now - was)}${was >= .01 ? ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toLocaleString()}%)` : ""}</span> <span>${words || "since " + esc(day(p[0][0]))}</span>`;
   GRAPH.set(el, {title, pts, p, X, Y, head});
   graphTouch(el);
   graphRest(el);
@@ -1911,7 +1915,9 @@ function graphMark(el, g, [d, v]) {
   const line = el.querySelector(".gx"), dot = el.querySelector(".gdot");
   line.style.left = dot.style.left = g.X(d) + "%"; dot.style.top = g.Y(v) + "%";
   line.classList.remove("hidden"); dot.classList.remove("hidden");
-  el.querySelector(".gv").innerHTML = `<b>${money(v)}</b> <span>${esc(day(d))}</span>${d === g.p[g.p.length - 1][0] ? "" : " " + sinceThen(v, g.p[g.p.length - 1][1])}`;
+  const [today, now] = g.p[g.p.length - 1], top = besideTotal(el);
+  if (top) top.innerHTML = d === today ? g.head : changeSince(v, now, d);
+  else el.querySelector(".gv").innerHTML = `<b>${money(v)}</b> <span>${esc(day(d))}</span>${d === today ? "" : " " + sinceThen(v, now)}`;
 }
 // with nobody touching it: at the date it was put on, or no line. Over a list of
 // cards that's the date they're all showing
@@ -1921,7 +1927,7 @@ function graphRest(el) {
   if (at) return graphMark(el, g, at);
   if (!g || !el.querySelector(".gplot")) return;
   for (const x of el.querySelectorAll(".gx, .gdot")) x.classList.add("hidden");
-  el.querySelector(".gv").innerHTML = g.head;
+  (besideTotal(el) || el.querySelector(".gv")).innerHTML = g.head;
 }
 // a finger or the mouse along it: what it was worth then, and it stays there.
 // Over a list of cards, they go to that date too
@@ -2076,7 +2082,7 @@ function viewCol() {
   const none = linked ? `<div class="empty">Nothing in Card Counter right now.<br>Cards you add there show up here.</div>${tools}` : here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
     : `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or scan one with the camera.</div>${backupPanel()}`;
   const hero = colBar(here?.id) + `<div id="ccwarn"></div>` + (!mine.length ? none : `
-    <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}</div>
+    <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}<div class="tchange" id="tchange"></div></div>
       <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div></div>
     <div class="graph" id="colline"></div>`);
   // under the cards, so there's nothing between the graph and them
@@ -2252,7 +2258,7 @@ function viewWish(id) {
   setTitle(l.name, `Watchlist · ${plural(here.length, "card")}`);
   const tools = `<div class="links pftools">${have.length ? `<button class="btn" data-wish-got>Take off the ${have.length === 1 ? "one" : have.length.toLocaleString()} you have</button>` : ""}<button class="btn" data-wish-rename>Rename</button><button class="btn" data-wish-delete>Delete watchlist</button></div>`;
   const hero = colBar(null, id) + (!here.length ? `<div class="empty">Nothing on ${esc(l.name)} yet.<br>Open any card and tap <b>${esc(l.name)}</b> under Watchlists.</div>${tools}` : `
-    <div class="total"><div class="k">${esc(l.name)}</div><div class="v">${money(cost)}</div>
+    <div class="total"><div class="k">${esc(l.name)}</div><div class="v">${money(cost)}<div class="tchange" id="tchange"></div></div>
       <div class="sub">${here.length === 1 ? "What it's worth" : `What all ${here.length.toLocaleString()} are worth`}, Near Mint · prices ${esc(day(D.raw.prices))}</div></div>
     <div class="graph" id="wishgraph"></div>`);
   const tail = !here.length ? "" : `${all.length > here.length ? `<div class="note pad">${plural(all.length - here.length, "card")} on it ${all.length - here.length === 1 ? "isn't" : "aren't"} in the catalog any more.</div>` : ""}${tools}`;

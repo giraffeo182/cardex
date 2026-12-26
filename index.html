@@ -267,9 +267,11 @@ table.conds { width: 100%; border-collapse: collapse; margin-top: 16px; font-siz
 .hline b { color: var(--text); }
 .meter { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
-.total { padding: 18px 16px 10px; }
+.total { padding: 18px 16px 4px; }
 .total .k, .stat .k { font-size: 12.5px; color: var(--muted); }
-.total .v { font-size: 36px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.total .v { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; font-size: 36px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.tchange { display: grid; font-size: 13px; font-weight: 400; letter-spacing: 0; line-height: 1.35; color: var(--muted); white-space: nowrap; }
+.tchange span:first-child { font-size: 14.5px; font-weight: 600; }
 .total .sub { font-size: 13px; color: var(--muted); }
 .graph { padding: 10px 14px 2px; font-size: 13px; color: var(--muted); }
 .graph:empty { display: none; }
