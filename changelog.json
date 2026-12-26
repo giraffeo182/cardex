@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.37.1",
+      "date": "2026-12-26",
+      "title": "Photos of sold cards only download when you ask",
+      "notes": [
+        "Photos of sold cards no longer download by themselves. Tap Update in Settings when you want them, like before a card show. With a signal you still see them without downloading.",
+        "Update adds the newer photos and deletes the older ones they replace. It asks first when there's more than 500 MB to download.",
+        "The card data (about 60 MB) still updates itself about once a week, if you've downloaded it."
+      ]
+    },
+    {
       "version": "2.37.0",
       "date": "2026-12-26",
       "title": "Pokédex order, and hold a card to move or remove it",

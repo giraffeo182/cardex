@@ -540,10 +540,9 @@ function drawOffline() {
       ${have.ids.size ? `<div>${plural(have.ids.size, "picture")} saved, ${size(have.bytes)}.${left.length ? "" : " That's all of them."}</div>` : ""}${note("pics")}
       <div class="links">${left.length ? `<button class="btn primary" data-off-pics ${off}>Download ${have.ids.size ? `${left.length.toLocaleString()} more` : "pictures"}, about ${size(more)}</button>` : ""}${have.ids.size ? `<button class="btn" data-off-clear ${off}>Delete pictures</button>` : ""}</div>`}</div>
     <div class="panel"><div class="hline"><b>Photos of sold cards</b><span class="muted">${D.raw.sold ? `about ${size(D.raw.sold * SOLD_KB * 1e3)}` : ""}</span></div>
-      <div class="muted">Sellers' photos of the last few copies that sold, for cards over $20. The card data comes with them, so the prices match.</div>
+      <div class="muted">Sellers' photos of the last few copies that sold, for cards over $20. With a signal you see them without downloading, so this is for card shows. It only happens when you tap it: newer photos come in, older ones are deleted, and the card data is updated too.</div>
       ${job?.kind === "sold" ? running("sold") : `${sold ? `<div>${plural(sold.n, "photo")} saved, about ${size(sold.n * SOLD_KB * 1e3)}.${sold.at ? ` Up to date as of ${esc(day(sold.at))}.` : " Not finished: tap Update to carry on."}</div>` : ""}${note("sold")}
-      <div class="links"><button class="btn ${sold?.at ? "" : "primary"}" data-off-sold ${off}>${sold ? "Update" : "Download photos"}</button>${sold ? `<button class="btn" data-off-unsold ${off}>Delete photos</button>` : ""}</div>`}
-      <label class="autosold"><input type="checkbox" data-off-auto ${soldAuto() ? "checked" : ""}><span><b>Replace old ones automatically</b><br><span class="muted">About once a week, when you open Cardex, newer sales' photos replace the old ones. ${IOS ? "iPhones don't say if you're on Wi-Fi, so it can use mobile data." : "Not on mobile data."}</span></span></label></div>
+      <div class="links"><button class="btn ${sold?.at ? "" : "primary"}" data-off-sold ${off}>${sold ? "Update" : "Download photos"}</button>${sold ? `<button class="btn" data-off-unsold ${off}>Delete photos</button>` : ""}</div>`}</div>
     ${OFF.used ? `<div class="note pad">Cardex is using about ${size(OFF.used)} on this phone, by the browser's count.</div>` : ""}`;
 }
 let offDrawn = 0;
@@ -618,26 +617,19 @@ const saveData = quiet => offJob("data", D.sets.length + 64 + 3, 0, async job =>
 async function weekly() {
   const saved = store.get("offData", null), net = navigator.connection, now = Date.now();
   if (!D || !saved || OFF.job || CUR.kind === "scan" || !navigator.onLine || net?.type === "cellular" || net?.saveData) return;
-  if (saved.prices === D.raw.prices || now - (saved.at || Date.parse(saved.prices)) < 7 * 864e5) return soldDue() && saveSold(true);
+  if (saved.prices === D.raw.prices || now - (saved.at || Date.parse(saved.prices)) < 7 * 864e5) return;
   if (now - store.get("offTried", 0) < 6 * 3600e3) return;        // it didn't work a while ago
   store.set("offTried", now);
   await pause(4000);                                              // what you opened it for first
   if (OFF.job || CUR.kind === "scan") return;
   await saveData(true);
-  if (soldDue()) await saveSold(true);
 }
 
 /* ---- the photos of sold ones */
 const SOLD_KB = 165;             // one, on average
-const soldAuto = () => store.get("soldAuto", true);
 // {n: how many are saved, at: when all there were had been, null if it stopped
 // partway, prices: the card data's it goes with}
 const countSold = () => { OFF.sold = store.get("soldHave", null); };
-// saved ones that the card data's moved on from, or that never finished
-function soldDue() {
-  const sold = store.get("soldHave", null), saved = store.get("offData", null);
-  return !!sold && !!saved && soldAuto() && !OFF.job && (!sold.at || sold.prices !== saved.prices);
-}
 // the ones the saved card data has: your own cards' first, then the dearest's
 async function soldList() {
   const cache = await openCache(), found = [];
@@ -658,33 +650,32 @@ const opens = id => new Promise(ok => {
   img.src = Sold.url(id, 999);                    // (a size nothing else asks for, so it's the saved one that's shown)
 });
 // The card data first, if there's newer. Then the ones that aren't in it anymore
-// go, and the ones that aren't here yet come
-async function saveSold(quiet) {
+// go, and the ones that aren't here yet come. Only when it's asked for: it can be
+// gigabytes, and with a signal they show without being saved
+async function saveSold() {
   if (!navigator.serviceWorker?.controller) { OFF.note.sold = "Close Cardex, open it again and try once more: it isn't ready to save photos yet."; return drawOffline(); }
   let saved = store.get("offData", null);
-  if (!saved || (!quiet && saved.prices !== D.raw.prices)) {
-    await saveData(quiet);
+  if (!saved || saved.prices !== D.raw.prices) {
+    await saveData(false);
     saved = store.get("offData", null);
     if (!saved || OFF.note.data || saved.prices !== D.raw.prices) return;         // stopped, or it failed and says so
   }
   const want = await soldList(), had = new Set(await Sold.ids()), wanted = new Set(want);
   const old = [...had].filter(id => !wanted.has(id));
   if (!want.length) { OFF.note.sold = "There are no photos to save yet."; return drawOffline(); }
-  // (far fewer than there were is likelier a mistake than that many new sales)
-  if (old.length < had.size / 2 || !quiet) for (const id of old) { await Sold.drop(id); had.delete(id); }
   const none = new Set((await Pics.none().catch(() => [])).filter(([, at]) => Date.now() - at < 30 * 864e5).map(([k]) => k)), todo = want.filter(id => !had.has(id) && !none.has("sold:" + id));
   const need = todo.length * SOLD_KB * 1e3;
   const keep = at => { store.set("soldHave", {n: had.size, at, prices: saved.prices}); OFF.sold = store.get("soldHave", null); };
-  if (!todo.length) { keep(new Date().toISOString()); return drawOffline(); }
-  if (!quiet && OFF.room != null && need * 1.4 > OFF.room && !confirm(`This needs about ${size(need)}, and this phone only has about ${size(OFF.room)} for Cardex. Download what fits?`)) return;
-  if (quiet && need > 3e7) toast(`Updating photos of sold cards, about ${size(need)}`, () => { if (OFF.job?.kind === "sold") OFF.job.stop = true; }, "Stop");
-  keep(null);
+  const clear = async () => { for (const id of old) { await Sold.drop(id); had.delete(id); } };
+  if (!todo.length) { await clear(); keep(new Date().toISOString()); return drawOffline(); }
+  const full = OFF.room != null && need * 1.4 > OFF.room;
+  if (!full && need > 5e8 && !confirm(`There are ${plural(todo.length, "new photo")}, about ${size(need)}. Download them now?`)) return drawOffline();
+  if (full && !confirm(`This needs about ${size(need)}, and this phone only has about ${size(OFF.room)} for Cardex. Download what fits?`)) return drawOffline();
+  await clear(); keep(null);
   await offJob("sold", todo.length, todo.length, async job => {
     let bad = [], last = [];                      // whether each of the last 40 was one
     try {
       await several(6, todo, job, async id => {
-        while (quiet && CUR.kind === "scan" && !job.stop) await pause(1500);         // the scanner's prices come first
-        if (job.stop) return;
         for (let n = 0; ; n++) try {
           await Sold.put(id, await fetch(Sold.url(id), {mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout?.(60e3)}));
           break;
@@ -703,7 +694,7 @@ async function saveSold(quiet) {
       });
     } finally { keep(null); if (bad.length) await Pics.put([], bad).catch(() => {}); }
     if (!job.stop) keep(new Date().toISOString());
-  }, quiet);
+  });
 }
 // TCGplayer answers 403 both for a picture it doesn't have and when it's had
 // enough of being asked. After a run of them, one it did have says which it is,
@@ -764,7 +755,7 @@ document.addEventListener("click", async e => {
   if (big) { OFF.big = !!big.dataset.offBig; store.set("picBig", OFF.big); return drawOffline(); }
   if (hit("[data-off-data]")) return saveData(false);
   if (hit("[data-off-pics]")) return savePics();
-  if (hit("[data-off-sold]")) return saveSold(false);
+  if (hit("[data-off-sold]")) return saveSold();
   if (hit("[data-off-unsold]") && confirm(`Delete the ${plural(OFF.sold.n, "photo")} of sold cards saved on this phone? You can download them again.`)) { await Sold.clear().catch(() => {}); store.set("soldHave", null); OFF.note.sold = ""; return countOffline(); }
   if (hit("[data-off-clear]") && confirm(`Delete the ${plural(OFF.have.ids.size, "picture")} saved on this phone? You can download them again.`)) { await Pics.clear().catch(() => {}); OFF.note.pics = ""; countOffline(); }
 });
@@ -3561,7 +3552,6 @@ document.addEventListener("keydown", e => {
   }, {passive: true});
 })();
 
-document.addEventListener("change", e => { if (e.target.matches("[data-off-auto]")) store.set("soldAuto", e.target.checked); });
 function toast(text, undo, label = "Undo") {
   for (const old of document.querySelectorAll(".toast")) old.remove();
   const t = document.createElement("div");
