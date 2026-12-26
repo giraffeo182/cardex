@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.37.2",
+      "date": "2026-12-26",
+      "title": "Update for sold photos starts every time",
+      "notes": [
+        "Fixed: tapping Update on Photos of sold cards could look like it did nothing, or not start. It now shows what it's doing from the moment you tap it, and says why if it can't finish.",
+        "If the card data is already updating, the photos start right after it.",
+        "The question about a big download is now on the page instead of in a pop-up.",
+        "Fixed: buttons in the downloads section, like Stop, could miss a tap during a download."
+      ]
+    },
+    {
       "version": "2.37.1",
       "date": "2026-12-26",
       "title": "Photos of sold cards only download when you ask",

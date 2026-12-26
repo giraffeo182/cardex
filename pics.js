@@ -73,7 +73,11 @@ const Sold = (() => {
     has: async id => !!await (await box(id)).match(url(id)),
     put: async (id, response) => (await box(id)).put(url(id), response),
     drop: async id => (await box(id)).delete(url(id)),
-    ids: async () => { const out = []; await each(async k => { for (const r of await (await caches.open(k)).keys()) { const id = idOf(r.url); if (id) out.push(id); } }); return out; },
+    ids: async () => {
+      const out = [], boxes = (await caches.keys()).filter(k => k.startsWith(NAME));
+      await Promise.all(Array.from({length: 8}, async () => { for (let k; k = boxes.pop();) for (const r of await (await caches.open(k)).keys()) { const id = idOf(r.url); if (id) out.push(id); } }));
+      return out;
+    },
     clear: () => each(k => caches.delete(k)),
   };
 })();

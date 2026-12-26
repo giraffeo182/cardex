@@ -469,7 +469,7 @@ function viewAbout() {
 // when it's needed and kept from then on; these two get all of it at once, to
 // have at a card show with no signal: the data (prices by condition, sales,
 // graphs, what the scanner needs) and the pictures (pics.js).
-const OFF = {job: null, note: {}, have: null, used: null, room: null, lang: store.get("picLang", "all"), big: store.get("picBig", true)};
+const OFF = {job: null, next: false, note: {}, have: null, used: null, room: null, lang: store.get("picLang", "all"), big: store.get("picBig", true)};
 const DATA_MB = 60;      // what it comes to
 const PIC_KB = {en: [21.3, 114], jp: [15.7, 129], x: [46, 132], own: [40, 313], logo: 26, sprite: 1, art: 144};      // and a picture, on average: a card's small and big one
 const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${b >= 1e7 || !b ? Math.round(b / 1e6) : (b / 1e6).toFixed(1)} MB`;
@@ -517,11 +517,21 @@ function timeLeft(job) {
   const s = (Date.now() - job.at) / 1000, left = s * (job.total - job.done) / job.done / 60;
   return s < 20 || !job.done ? "" : left < 1.5 ? ", about a minute left" : left < 90 ? `, about ${Math.round(left)} minutes left` : `, about ${(left / 60).toFixed(1).replace(".0", "")} hours left`;
 }
+// (not while a finger's on one of its buttons: the tap would be lost with it)
+let offHeld = 0, offLate = false;
+document.addEventListener("pointerdown", e => { offHeld = e.target.closest?.("#offline button, #offline .chip") ? Date.now() : 0; });
+for (const k of ["pointerup", "pointercancel"]) document.addEventListener(k, () => { if (offHeld) setTimeout(() => { offHeld = 0; if (offLate) drawOffline(); }, 400); });
 function drawOffline() {
   const el = $("#offline");
   if (!el || !D) return;
+  if (Date.now() - offHeld < 3000) { offLate = true; return; }
+  offLate = false;
   const job = OFF.job, saved = store.get("offData", null), have = OFF.have, sold = OFF.sold;
-  const running = kind => `<progress max="${job.total}" value="${job.done}"></progress>
+  const running = kind => job.ask ? `<div>${esc(job.ask.text)}</div><div class="links"><button class="btn primary" data-off-yes>Download</button><button class="btn" data-off-stop>Not now</button></div>`
+    : job.stage ? `<progress ${job.total ? `max="${job.total}" value="${job.done}"` : ""}></progress>
+    <div class="muted">${esc(job.stage)}${job.total ? ` ${Math.floor(100 * job.done / job.total)}%.` : ""} Keep Cardex open.</div>
+    ${job.fixed ? "" : `<div class="links"><button class="btn" data-off-stop>${job.stop ? "Stopping…" : "Stop"}</button></div>`}`
+    : `<progress max="${job.total}" value="${job.done}"></progress>
     <div class="muted">${kind !== "data" ? `${job.n.toLocaleString()} of ${plural(job.of, kind === "sold" ? "photo" : "picture")}` : `${Math.floor(100 * job.done / job.total)}%`}, ${size(job.bytes)} downloaded${timeLeft(job)}. Keep Cardex open.</div>
     <div class="links"><button class="btn" data-off-stop>${job.stop ? "Stopping…" : "Stop"}</button></div>`;
   const note = k => OFF.note[k] ? `<div class="err">${esc(OFF.note[k])}</div>` : "";
@@ -542,7 +552,8 @@ function drawOffline() {
     <div class="panel"><div class="hline"><b>Photos of sold cards</b><span class="muted">${D.raw.sold ? `about ${size(D.raw.sold * SOLD_KB * 1e3)}` : ""}</span></div>
       <div class="muted">Sellers' photos of the last few copies that sold, for cards over $20. With a signal you see them without downloading, so this is for card shows. It only happens when you tap it: newer photos come in, older ones are deleted, and the card data is updated too.</div>
       ${job?.kind === "sold" ? running("sold") : `${sold ? `<div>${plural(sold.n, "photo")} saved, about ${size(sold.n * SOLD_KB * 1e3)}.${sold.at ? ` Up to date as of ${esc(day(sold.at))}.` : " Not finished: tap Update to carry on."}</div>` : ""}${note("sold")}
-      <div class="links"><button class="btn ${sold?.at ? "" : "primary"}" data-off-sold ${off}>${sold ? "Update" : "Download photos"}</button>${sold ? `<button class="btn" data-off-unsold ${off}>Delete photos</button>` : ""}</div>`}</div>
+      ${OFF.next ? `<div class="muted">This starts once the card data is done.</div>` : job ? `<div class="muted">${job.kind === "data" ? "The card data is updating now. Tap to do this right after." : "One download at a time: this has to wait for the pictures, or stop them."}</div>` : ""}
+      <div class="links"><button class="btn ${sold?.at ? "" : "primary"}" data-off-sold ${job?.kind === "pics" || OFF.next ? "disabled" : ""}>${sold ? "Update" : "Download photos"}</button>${sold ? `<button class="btn" data-off-unsold ${off}>Delete photos</button>` : ""}</div>`}</div>
     ${OFF.used ? `<div class="note pad">Cardex is using about ${size(OFF.used)} on this phone, by the browser's count.</div>` : ""}`;
 }
 let offDrawn = 0;
@@ -560,11 +571,15 @@ async function offJob(kind, total, of, work, quiet) {
   try { await work(job); }
   catch (e) {
     job.stop = true;
-    OFF.note[kind] = e.name === "QuotaExceededError" ? "This phone has no more room for Cardex. What's downloaded so far is saved."
+    OFF.note[kind] = e.only ? e.say : e.name === "QuotaExceededError" ? "This phone has no more room for Cardex. What's downloaded so far is saved."
       : `${e.say || "The connection dropped."} What's downloaded so far is saved: tap to carry on.`;
   }
   OFF.job = null;
   awake?.release?.().catch(() => {}); awake = null;
+  if (kind === "pics") OFF.have = null;           // counted again below, which takes a while
+  const next = OFF.next && !job.quit;
+  OFF.next = false; countSold(); drawOffline();
+  if (next) return saveSold();
   await countOffline();
 }
 // a few at a time, till they're done, it's stopped or one fails
@@ -585,12 +600,14 @@ async function tryFetch(url, opts) {
     return {status: r.status, buf: r.ok ? await r.arrayBuffer() : null, type: r.headers.get("content-type")};
   } catch (e) { if (n === 3) throw e; await pause(1500 * (n + 1)); }
 }
-const saveData = quiet => offJob("data", D.sets.length + 64 + 3, 0, async job => {
+const saveData = quiet => offJob("data", 0, 0, dataWork, quiet);
+async function dataWork(job) {
+  job.total = D.sets.length + 64 + 3; job.done = 0;
   const cache = await openCache(), prices = D.raw.prices, scans = scanRev();
   if (!cache) throw {say: "This browser won't let Cardex save files."};
   const get = async url => {
     const {status, buf} = await tryFetch(url, {cache: "no-cache"});
-    if (!buf && status !== 404) throw {say: `The download was refused (${status}). Try again in a while.`};
+    if (!buf && status !== 404) throw {refused: true, say: `The download was refused (${status}). Try again in a while.`};
     if (buf) job.bytes += buf.byteLength;
     return buf;
   };
@@ -610,7 +627,7 @@ const saveData = quiet => offJob("data", D.sets.length + 64 + 3, 0, async job =>
     })];
   await several(6, work, job, async f => { await f(); job.done++; });
   if (!job.stop) { store.set("offData", {prices, at: Date.now()}); forgetConds(); }
-}, quiet);
+}
 // Once it's been downloaded, the card data is kept no more than a week old: a
 // phone only lets Cardex do that while it's open, so it's when you open it. Not
 // while you're scanning, nor on mobile data where the phone says so (iPhones don't)
@@ -632,15 +649,15 @@ const SOLD_KB = 165;             // one, on average
 const countSold = () => { OFF.sold = store.get("soldHave", null); };
 // the ones the saved card data has: your own cards' first, then the dearest's
 async function soldList() {
-  const cache = await openCache(), found = [];
-  for (const s of D.sets) {
+  const cache = await openCache(), found = [], sets = [...D.sets];
+  await Promise.all(Array.from({length: 8}, async () => { for (let s; s = sets.pop();) {
     const r = await cache.match(DATA + `cond/${s.slug}.json`);
     if (!r) continue;
     for (const [id, e] of Object.entries(await r.json())) if (e.ph?.length) {
       const c = D.byId.get(+id);
       found.push([c && owned(c) ? 1e9 : c?.p || 0, e.ph.flatMap(x => x[9])]);
     }
-  }
+  } }));
   return [...new Set(found.sort((a, b) => b[0] - a[0]).flatMap(x => x[1]))];
 }
 // whether a saved one is a picture: only showing it tells
@@ -652,27 +669,49 @@ const opens = id => new Promise(ok => {
 // The card data first, if there's newer. Then the ones that aren't in it anymore
 // go, and the ones that aren't here yet come. Only when it's asked for: it can be
 // gigabytes, and with a signal they show without being saved
-async function saveSold() {
-  if (!navigator.serviceWorker?.controller) { OFF.note.sold = "Close Cardex, open it again and try once more: it isn't ready to save photos yet."; return drawOffline(); }
-  let saved = store.get("offData", null);
+// One job from the tap on, so it says what it's doing all along
+const saveSold = () => offJob("sold", 0, 0, async job => {
+  const stage = (what, total = 0) => { job.stage = what; job.total = total; job.done = 0; drawOffline(); };
+  stage("Getting ready…");
+  // it's the service worker that shows them
+  const sw = navigator.serviceWorker;
+  if (sw && !sw.controller) await Promise.race([new Promise(ok => sw.addEventListener("controllerchange", ok, {once: true})), pause(5000)]);
+  if (!sw?.controller) throw {only: true, say: "Close Cardex, open it again and try once more: it isn't ready to save photos yet."};
+  const saved = store.get("offData", null);
   if (!saved || saved.prices !== D.raw.prices) {
-    await saveData(false);
-    saved = store.get("offData", null);
-    if (!saved || OFF.note.data || saved.prices !== D.raw.prices) return;         // stopped, or it failed and says so
+    stage("Step 1 of 2: updating the card data.");
+    // (when it's refused, the one that's here still says which photos to get)
+    try { await dataWork(job); } catch (e) { if (!saved || !e.refused || job.quit) throw e; job.stop = false; }
+    if (job.stop) return;
   }
+  const prices = store.get("offData", null)?.prices;
+  stage("Checking which photos are new…");
   const want = await soldList(), had = new Set(await Sold.ids()), wanted = new Set(want);
+  if (job.stop) return;
   const old = [...had].filter(id => !wanted.has(id));
-  if (!want.length) { OFF.note.sold = "There are no photos to save yet."; return drawOffline(); }
+  if (!want.length) throw {only: true, say: "There are no photos to save yet."};
   const none = new Set((await Pics.none().catch(() => [])).filter(([, at]) => Date.now() - at < 30 * 864e5).map(([k]) => k)), todo = want.filter(id => !had.has(id) && !none.has("sold:" + id));
   const need = todo.length * SOLD_KB * 1e3;
-  const keep = at => { store.set("soldHave", {n: had.size, at, prices: saved.prices}); OFF.sold = store.get("soldHave", null); };
-  const clear = async () => { for (const id of old) { await Sold.drop(id); had.delete(id); } };
-  if (!todo.length) { await clear(); keep(new Date().toISOString()); return drawOffline(); }
-  const full = OFF.room != null && need * 1.4 > OFF.room;
-  if (!full && need > 5e8 && !confirm(`There are ${plural(todo.length, "new photo")}, about ${size(need)}. Download them now?`)) return drawOffline();
-  if (full && !confirm(`This needs about ${size(need)}, and this phone only has about ${size(OFF.room)} for Cardex. Download what fits?`)) return drawOffline();
-  await clear(); keep(null);
-  await offJob("sold", todo.length, todo.length, async job => {
+  const keep = at => { store.set("soldHave", {n: had.size, at, prices}); countSold(); };
+  const room = (await navigator.storage?.estimate?.().catch(() => null)) || {}, left = room.quota ? room.quota - room.usage : null;
+  const full = todo.length && left != null && need * 1.4 > left;
+  if (full || need > 5e8) {
+    const yes = await new Promise(ok => {
+      job.ask = {ok, text: full ? `This needs about ${size(need)}, and this phone only has about ${size(left)} for Cardex. Download what fits?` : `There are ${plural(todo.length, "new photo")}, about ${size(need)}. Download them now?`};
+      drawOffline();
+    });
+    job.ask = null;
+    if (!yes) return;
+  }
+  if (old.length) {
+    stage("Deleting the old ones.", old.length);
+    await several(6, old, job, async id => { await Sold.drop(id); had.delete(id); job.done++; });
+    keep(null);
+    if (job.stop) return;
+  }
+  if (todo.length) {
+    keep(null);
+    Object.assign(job, {stage: "", total: todo.length, of: todo.length, done: 0, n: 0, bytes: 0, at: Date.now()}); drawOffline();
     let bad = [], last = [];                      // whether each of the last 40 was one
     try {
       await several(6, todo, job, async id => {
@@ -693,9 +732,11 @@ async function saveSold() {
         job.done++; job.n++;
       });
     } finally { keep(null); if (bad.length) await Pics.put([], bad).catch(() => {}); }
-    if (!job.stop) keep(new Date().toISOString());
-  });
-}
+    if (job.stop) return;
+  }
+  keep(new Date().toISOString());
+  toast("Photos of sold cards are up to date");
+});
 // TCGplayer answers 403 both for a picture it doesn't have and when it's had
 // enough of being asked. After a run of them, one it did have says which it is,
 // and if that's refused too this stops there.
@@ -748,7 +789,10 @@ async function savePics() {
 }
 document.addEventListener("click", async e => {
   const hit = s => e.target.closest(s);
-  if (hit("[data-off-stop]")) { if (OFF.job) { OFF.job.stop = true; drawOffline(); } return; }
+  if (hit("#offline")) offHeld = 0;
+  if (hit("[data-off-stop]")) { const job = OFF.job; if (job) { job.stop = job.quit = true; job.ask?.ok(false); drawOffline(); } return; }
+  if (hit("[data-off-yes]")) return OFF.job?.ask?.ok(true);
+  if (hit("[data-off-sold]") && OFF.job?.kind === "data") { OFF.next = true; return drawOffline(); }
   if (OFF.job) return;
   const lang = hit("[data-off-lang]"), big = hit("[data-off-big]");
   if (lang) { OFF.lang = lang.dataset.offLang; store.set("picLang", OFF.lang); return drawOffline(); }
@@ -756,7 +800,7 @@ document.addEventListener("click", async e => {
   if (hit("[data-off-data]")) return saveData(false);
   if (hit("[data-off-pics]")) return savePics();
   if (hit("[data-off-sold]")) return saveSold();
-  if (hit("[data-off-unsold]") && confirm(`Delete the ${plural(OFF.sold.n, "photo")} of sold cards saved on this phone? You can download them again.`)) { await Sold.clear().catch(() => {}); store.set("soldHave", null); OFF.note.sold = ""; return countOffline(); }
+  if (hit("[data-off-unsold]") && confirm(`Delete the ${plural(OFF.sold.n, "photo")} of sold cards saved on this phone? You can download them again.`)) return offJob("sold", 0, 0, async job => { job.stage = "Deleting the photos…"; job.fixed = true; drawOffline(); await Sold.clear().catch(() => {}); store.set("soldHave", null); });
   if (hit("[data-off-clear]") && confirm(`Delete the ${plural(OFF.have.ids.size, "picture")} saved on this phone? You can download them again.`)) { await Pics.clear().catch(() => {}); OFF.note.pics = ""; countOffline(); }
 });
 
