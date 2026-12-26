@@ -340,7 +340,23 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 #addas { padding: 0 12px 10px; }
 #addas .condpick { margin: 0; }
 #addas.off { opacity: .35; pointer-events: none; }
-.finpick button { height: 34px; padding: 0 4px; font-weight: 600; white-space: nowrap; }
+.vers { position: sticky; top: calc(var(--top) + 52px); z-index: 19; display: flex; gap: 6px; padding: 8px 12px; background: var(--bar); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+#vers { display: contents; }
+.vers button { flex: 1; min-width: 0; min-height: 48px; padding: 5px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); text-align: center; }
+.vers b, .vers span { display: block; }
+.vers b { font-size: 13.5px; line-height: 1.2; }
+.vers span { font-size: 12.5px; color: var(--muted); }
+.vers button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.vers button.on span { color: inherit; }
+.links.shops { margin-top: 14px; }
+.links.shops .btn { flex: 1; padding: 0 6px; font-size: 13px; white-space: nowrap; }
+#photos { scroll-margin-top: calc(var(--top) + 118px); }
+#ebaysales .conds.sold td:nth-child(2) { overflow-wrap: anywhere; font-size: 12.5px; }
+#ebaysales .conds.sold td:first-child { white-space: nowrap; }
+#ebaysales .conds.sold td:last-child { width: auto; padding: 8px 10px; }
+#ebaysales .conds.sold a { text-decoration: underline; text-underline-offset: 2px; }
+#ebaysales .btn { margin-top: 10px; }
+.setup .form { padding: 0; }
 .stats.inpage { padding: 0; margin-top: 16px; }
 .stat .v small { font-size: 12px; font-weight: 500; color: var(--muted); }
 .stats.inpage .s { white-space: normal; }

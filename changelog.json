@@ -2,6 +2,19 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.38.0",
+      "date": "2026-12-26",
+      "title": "One version of a card at a time, real photos and eBay sales",
+      "notes": [
+        "A card's versions (regular, reverse holo, 1st Edition...) are now tabs at the top of its page, each with its price, and they stay there as you scroll. Everything below is only about the one you pick, including prices by condition, which used to show them all.",
+        "A card opens on the version you last picked, or the one you own. From your collection it used to open on the regular one.",
+        "New: real photos of the stamped reverse holos from the ten EX sets that have them, from what's for sale on eBay, with prices and a link to each. They're refreshed about every 6 hours.",
+        "New: what a card sold for on eBay, for the version you picked, from PokeInvest. It takes the same free key as slab prices: open Show eBay's sales here on any card to add one. It looks up cards over $20 and ones you own by itself, and others when you tap.",
+        "New: a PriceCharting button on every card, next to eBay sold and TCGplayer, now right under the price.",
+        "Prices and sales now say which site they're from. TCGplayer's only count sales on TCGplayer."
+      ]
+    },
+    {
       "version": "2.37.2",
       "date": "2026-12-26",
       "title": "Update for sold photos starts every time",
