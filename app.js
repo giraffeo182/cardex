@@ -887,7 +887,7 @@ async function drawSetGraph(cards) {
   const mark = setLine = {}, set = cards[0]?.set, past = await pastValue(cards.map(c => ({c})), cards.reduce((a, c) => c.set.date > a ? a : c.set.date, "9999"));
   if (setLine !== mark || !el.isConnected) return;
   if (!past) { delete el.dataset.key; el.innerHTML = ""; return; }
-  drawListGraph(el, "Set value", past, `One Near Mint copy of ${cards.length === 1 ? "the card" : `each of the ${cards.length.toLocaleString()} cards`}.${flatNote(past, cards.length)}`);
+  drawListGraph(el, "Set value, Near Mint", past);
 }
 // a Pokémon's page: its cards, its cameos on other cards, and the ones that
 // were never in English
@@ -1805,25 +1805,12 @@ async function refreshPrices() {
 document.addEventListener("click", e => { if (e.target.closest("[data-refresh]")) refreshPrices(); });
 
 /* ---- the Collection page */
-// one value a day (by the prices' date), kept on this phone, for the chart;
-// each portfolio has its own
-const historyKey = pf => pf ? `history.${pf}` : "history";
-function recordValue(pf, v) {
-  const day_ = (D.raw.prices || new Date().toISOString()).slice(0, 10);
-  const h = store.get(historyKey(pf), {});
-  if (h[day_] === Math.round(v * 100) / 100) return h;
-  h[day_] = Math.round(v * 100) / 100;
-  const keys = Object.keys(h).sort();
-  for (const k of keys.slice(0, Math.max(0, keys.length - 730))) delete h[k];
-  store.set(historyKey(pf), h);
-  return h;
-}
 /* ---- graphs of what cards have been worth (a set, a portfolio, one card) */
 // hist/<set>.json has the market price of each version of its cards since
 // February 2024: weekly lately, further apart before (price_history.py)
 const HIST = new Map();
 const SPANS = [["1M", 31, "past month"], ["3M", 92, "past 3 months"], ["6M", 183, "past 6 months"], ["1Y", 366, "past year"], ["All", 1e6, ""]];
-// [{c, fin, cond}] -> {pts: [[day, value]], flat: how many have no past prices, none: no price at all},
+// [{c, fin, cond}] -> {pts: [[day, value]], flat: how many have no past prices},
 // ending on what they're worth today. The same cards all the way: one that
 // hadn't a price yet counts at its first one, and the line starts once half
 // the value has a real price. Slabs have no past prices, so they're today's all along
@@ -1840,31 +1827,30 @@ async function pastValue(items, from = "") {
   const files = new Map(await Promise.all([...new Set(items.filter(x => !x.c.x).map(x => x.c.set.slug))].map(async g => [g, await setFile(HIST, "hist", g)])));
   if ([...files.values()].includes(null)) return null;             // couldn't be loaded
   const days = [...files.values()].find(f => f?.d)?.d || [], sum = days.map(() => 0), real = days.map(() => 0);
-  let now = 0, flat = 0, none = 0, slabs = 0, graded = 0;
+  let now = 0, flat = 0, graded = 0;
   for (const {c, fin, cond = "NM", x} of items) {
     if (x?.gr) {
-      const v = copyPrice(c, x).p;
-      if (v == null) none++; else { slabs++; graded += v; }
+      graded += copyPrice(c, x).p || 0;
       continue;
     }
     const p = condPrice(c, cond, undefined, fin).p;
-    if (p == null) { none++; continue; }
+    if (p == null) continue;
     now += p;
     const nm = condPrice(c, "NM", undefined, fin).p || p, line = pastLine(c, fin, nm, files);
     if (!line) { flat++; for (let i = 0; i < days.length; i++) sum[i] += p; continue; }
     const first = line.find(v => v > 0);
     for (let i = 0; i < days.length; i++) { sum[i] += (line[i] || first) * p / nm; if (line[i]) real[i] += p; }
   }
-  if (slabs && !now) return {pts: [], flat, none, slabs};
+  if (graded && !now) return {pts: [], flat};
   const pts = days.map((d, i) => [d, sum[i] + graded, real[i]]).filter(([d, , r]) => r >= now / 2 && d >= from).map(([d, v]) => [d, v]);
   const today = (D.raw.prices || "").slice(0, 10);
   while (pts.length && pts[pts.length - 1][0] >= today) pts.pop();
   if (pts.length) pts.push([today, now + graded]);
-  return {pts, flat, none, slabs, days, files};
+  return {pts, flat, days, files};
 }
 // draws it into el, with buttons for how far back; draw() again on a resize isn't needed
 const GRAPH = new WeakMap();
-function drawGraph(el, title, pts, note = "") {
+function drawGraph(el, title, pts) {
   if (!el) return;
   if (pts.length < 3) { el.innerHTML = ""; return; }
   const age = d => (Date.parse(pts[pts.length - 1][0]) - Date.parse(d)) / 864e5, all = age(pts[0][0]);
@@ -1878,11 +1864,10 @@ function drawGraph(el, title, pts, note = "") {
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0,100 L${path} L100,100 Z"/><path class="line" d="M${path}"/></svg>
       <span class="gy" style="top:${Y(hi)}%">${usd(hi)}</span>${hi > lo ? `<span class="gy low" style="top:${Y(lo)}%">${usd(lo)}</span>` : ""}<i class="gx hidden"></i><b class="gdot hidden"></b></div>
     <div class="gdays"><span>${esc(day(p[0][0]))}</span><span>Now</span></div>
-    ${spans.length > 1 ? `<div class="gspans" role="group" aria-label="How far back">${spans.map(([k]) => `<button class="${k === key ? "on" : ""}" data-span="${k}">${k}</button>`).join("")}</div>` : ""}
-    ${note ? `<div class="note">${note}</div>` : ""}`;
+    ${spans.length > 1 ? `<div class="gspans" role="group" aria-label="How far back">${spans.map(([k]) => `<button class="${k === key ? "on" : ""}" data-span="${k}">${k}</button>`).join("")}</div>` : ""}`;
   const head = `<b>${money(now)}</b> <span class="${way}">${signed(now - was)}${was >= .01 ? ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toLocaleString()}%)` : ""}</span> <span>${words || "since " + esc(day(p[0][0]))}</span>`;
   el.querySelector(".gv").innerHTML = head;
-  GRAPH.set(el, {title, pts, note, p, X, Y, head});
+  GRAPH.set(el, {title, pts, p, X, Y, head});
   graphTouch(el);
   graphRest(el);
 }
@@ -1891,7 +1876,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-span]"), [el, g] = b ? graphAt(b) : [];
   if (!g) return;
   store.set("span", b.dataset.span);
-  drawGraph(el, g.title, g.pts, g.note);
+  drawGraph(el, g.title, g.pts);
   // a date that isn't on it any more
   if (listGraph(el) && CUR.then && !GRAPH.get(el).p.some(([d]) => d === CUR.then)) { CUR.then = ""; showThen(); }
 });
@@ -2030,33 +2015,30 @@ function showThen(tiles = $("#grid")?.querySelectorAll(".card[data-i]") || []) {
   if (!PRESS.on) for (const el of document.querySelectorAll(LISTS)) graphRest(el);
 }
 // the graph over a list of cards. One too short to draw has no dates to go to
-function drawListGraph(el, title, past, note) {
+function drawListGraph(el, title, past) {
   CUR.past = past;
   if (CUR.then && !past.pts.some(([d]) => d === CUR.then)) CUR.then = "";
-  drawGraph(el, title, past.pts, past.pts.length < 3 ? "" : `Tap or slide along it to see every card's price on that date. ${note}`);
+  drawGraph(el, title, past.pts);
   showThen();
 }
-const flatNote = ({flat: n, none, slabs}, of) => (slabs ? ` ${slabs === 1 ? "Your slab is" : `Your ${slabs} slabs are`} counted at today's value, as slabs have no past prices here.` : "") + (n && n < of ? ` ${plural(n, "card")} with no past prices ${n === 1 ? "is" : "are"} counted at today's.` : "")
-  + (none ? ` ${plural(none, "card")} with no price ${none === 1 ? "isn't" : "aren't"} counted.` : "");
-
-const valueOf = pf => COL.data.cards.reduce((t, e) => { const c = D.byKey.get(e.key); return c ? t + worth(c, copiesIn(e, pf)) : t; }, 0);
 const SEL = {on: false, ids: new Set()};     // picking cards to put in a portfolio or remove
+// the line at the top of the Collection page and of each watchlist: everything,
+// your portfolios, your watchlists. The one that's open is lit
+function colBar(pf, wish) {
+  const pick = (attr, name, on, all, add) => `<select class="chip ${on ? "on" : ""}" ${attr} aria-label="${name}"><option value="" disabled hidden ${on ? "" : "selected"}>${name}</option>${
+    all.map(([id, t]) => `<option value="${esc(id)}" ${id === on ? "selected" : ""}>${esc(t)}</option>`).join("")}<option value="+">+ New ${add}</option></select>`;
+  return `<div class="pfs"><button class="chip ${pf || wish ? "" : "on"}" data-pf="">All cards</button>${pick("data-pf-pick", "Portfolios", pf, COL.data.portfolios.map(p => [p.id, p.name]), "portfolio")}${
+    pick("data-wish-pick", "Watchlists", wish, COL.data.wishes.map(l => [l.id, `${l.name} (${l.cards.length.toLocaleString()})`]), "watchlist")}</div>`;
+}
 function viewCol() {
   const pf = COL.pf, here = portfolio(pf);
   const items = COL.data.cards.map(e => ({e, c: D.byKey.get(e.key), copies: copiesIn(e, pf)})).filter(x => x.copies.length);
   const mine = items.filter(x => x.c);
-  const waiting = mine.some(x => !CV.has(x.c.id) && x.copies.some(y => condOf(y) !== "NM")) || SL.busy;
   loadSlabs(allSlabs());
   loadConds(D.cards.length ? COL.data.cards.map(e => D.byKey.get(e.key)).filter(Boolean) : []);
   let value = 0, copies = 0;
   for (const {c, copies: xs} of mine) { value += worth(c, xs); copies += xs.length; }
   setTitle("Collection", `${plural(copies, "card")} · ${money(value)}`);
-  let h = store.get(historyKey(pf), {});
-  if (!waiting && COL.data.cards.length) {
-    for (const p of COL.data.portfolios) if (p.id !== pf) recordValue(p.id, valueOf(p.id));
-    if (pf) recordValue(null, valueOf(null));
-    h = recordValue(pf, value);
-  }
   // the sets you've started, most complete first
   const bySet = new Map();
   for (const {c} of mine) bySet.set(c.set, (bySet.get(c.set) || 0) + 1);
@@ -2064,47 +2046,32 @@ function viewCol() {
   const setRow = ({s, n, of}) => `<a class="srow" href="#/set/${esc(s.slug)}">
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
       <div class="sbody"><div class="hline"><b>${esc(s.name)}</b><span>${n} / ${of}</span></div><div class="meter"><i style="width:${(n / of * 100).toFixed(1)}%"></i></div></div></a>`;
-  // one line: everything, your portfolios, your watchlists
-  const pick = (attr, name, on, all, add) => `<select class="chip ${on ? "on" : ""}" ${attr} aria-label="${name}"><option value="" disabled hidden ${on ? "" : "selected"}>${name}</option>${
-    all.map(([id, t]) => `<option value="${esc(id)}" ${id === on ? "selected" : ""}>${esc(t)}</option>`).join("")}<option value="+">+ New ${add}</option></select>`;
-  const tabs = `<div class="pfs"><button class="chip ${here ? "" : "on"}" data-pf="">All cards</button>${pick("data-pf-pick", "Portfolios", here?.id, COL.data.portfolios.map(p => [p.id, p.name]), "portfolio")}${
-    pick("data-wish-pick", "Watchlists", "", COL.data.wishes.map(l => [l.id, `${l.name} (${l.cards.length.toLocaleString()})`]), "watchlist")}</div>`;
   const linked = pf === CC_PF && ccKey();
   const tools = here ? `<div class="links pftools"><button class="btn" data-pf-rename>Rename</button>${linked ? "" : `<button class="btn" data-pf-delete>Delete portfolio</button>`}</div>` : "";
   const none = linked ? `<div class="empty">Nothing in Card Counter right now.<br>Cards you add there show up here.</div>${tools}` : here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
     : `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or scan one with the camera.</div>${backupPanel()}`;
-  const hero = tabs + `<div id="ccwarn"></div>` + (!mine.length ? none : `
+  const hero = colBar(here?.id) + `<div id="ccwarn"></div>` + (!mine.length ? none : `
     <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}</div>
       <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div></div>
-    <div class="graph" id="colgraph"></div>
+    <div class="graph" id="colline"></div>
     <div class="sechead"><h2 class="sec">${here ? "Cards" : "Your cards"}</h2><button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button></div>`);
   // under the cards, so there's nothing between the graph and them
   const tail = !mine.length ? "" : `<h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
       ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}${tools}`;
   cardList({hero, tail, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
-  if (mine.length) drawColGraph(mine, h);
+  if (mine.length) drawColGraph(mine);
   drawCC(); ccSync();
   if (!mine.length) for (const id of ["#count", "#grid", ".tools"]) $(id)?.classList.add("hidden");
   drawSelBar();
 }
-// what the cards here have been worth; or, once there's a few days of it, what
-// the whole collection was each day, with what was in it then
-let colLine = "cards";
-async function drawColGraph(mine, h) {
-  const el = $("#colgraph"), days = Object.entries(h).sort(([a], [b]) => a.localeCompare(b));
-  const items = mine.flatMap(({c, copies}) => copies.map(x => ({c, fin: x.fin, cond: x.cond, x})));
-  const past = await pastValue(items);
+// what the cards here have been worth
+async function drawColGraph(mine) {
+  const el = $("#colline"), past = await pastValue(mine.flatMap(({c, copies}) => copies.map(x => ({c, fin: x.fin, cond: x.cond, x}))));
   if (!el?.isConnected) return;
-  const pick = days.length > 2 ? `<div class="seg gpick">${[["cards", "These cards"], ["days", "Day by day"]].map(([k, t]) => `<button class="${colLine === k ? "on" : ""}" data-gline="${k}">${t}</button>`).join("")}</div>` : "";
-  const box = document.createElement("div");
-  box.className = "graph";
-  if (pick && colLine === "days") drawGraph(box, "Value day by day", days, "What it was worth each day you opened Cardex, with the cards you had then.");
-  else if (past) box.id = "colline", drawListGraph(box, "Value over time", past, `What the ${plural(items.length, "card")} here now ${items.length === 1 ? "was" : "were"} worth.${flatNote(past, items.length)}`);
-  else box.innerHTML = `<div class="note">Couldn't load past prices. Check your connection.</div>`;
-  el.className = ""; el.innerHTML = pick; el.append(box);
-  if (!box.id) { CUR.past = null; CUR.then = ""; showThen(); }      // no dates here for the cards to go to
-  for (const b of el.querySelectorAll("[data-gline]")) b.onclick = () => { colLine = b.dataset.gline; drawColGraph(mine, h); };
+  if (past) return drawListGraph(el, "Value over time", past);
+  el.innerHTML = `<div class="note">Couldn't load past prices. Check your connection.</div>`;
+  CUR.past = null; CUR.then = ""; showThen();      // no dates here for the cards to go to
 }
 // the bar over the tabs while picking cards
 function drawSelBar() {
@@ -2128,14 +2095,26 @@ function newPortfolio() {
   colPersist();
   return id;
 }
-function openPortfolio(id) { COL.pf = id || null; store.set("pf", COL.pf); endSelect(); MEM.delete(CUR.path); CUR.path = null; draw(parseHash()); }
-// the two dropdowns at the top of the Collection page. (Naming a new one waits
+function openPortfolio(id) {
+  COL.pf = id || null; store.set("pf", COL.pf); endSelect();
+  if (CUR.kind === "wish") {                   // from the line at the top of a watchlist
+    MEM.delete("/col");
+    return CUR.from === "/col" ? history.back() : location.replace("#/col");
+  }
+  MEM.delete(CUR.path); CUR.path = null; draw(parseHash());
+}
+// (from one watchlist to another, Back still goes to where you were before them)
+function openWatchlist(id) {
+  if (CUR.kind === "wish") return location.replace(`#/wish/${id}`);
+  forward = true; location.hash = `#/wish/${id}`;
+}
+// the two dropdowns in that line. (Naming a new one waits
 // for the phone to have put its list away)
 document.addEventListener("change", e => {
   const el = e.target, wish = el.matches("[data-wish-pick]"), to = el.value;
   if (!wish && !el.matches("[data-pf-pick]")) return;
-  const go = id => { if (!wish) return openPortfolio(id); forward = true; location.hash = `#/wish/${id}`; };
-  el.value = wish ? "" : COL.pf || "";
+  const go = wish ? openWatchlist : openPortfolio;
+  el.value = [...el.options].find(o => o.defaultSelected).value;      // what's open, until the other one is
   if (to !== "+") return go(to);
   setTimeout(() => { const id = wish ? newWatchlist() : newPortfolio(); if (id) go(id); }, 50);
 });
@@ -2153,7 +2132,7 @@ document.addEventListener("click", e => {
     if (!confirm(`Delete the portfolio ${p.name}? Its cards stay in your collection.`)) return;
     COL.data.portfolios = COL.data.portfolios.filter(x => x !== p);
     for (const x of COL.data.cards) for (const y of x.copies) y.pf = y.pf.filter(id => id !== p.id);
-    try { localStorage.removeItem("cardex." + historyKey(p.id)); } catch {}
+    try { localStorage.removeItem("cardex.history." + p.id); } catch {}
     colPersist();
     return openPortfolio(null);
   }
@@ -2244,36 +2223,21 @@ function viewWish(id) {
   const l = watchlist(id);
   if (!l) return location.replace("#/col");
   const all = l.cards.map((e, i) => ({...e, i, c: D.byKey.get(e.key)})), here = all.filter(x => x.c), of = new Map(here.map(x => [x.c, x]));
-  let cost = 0, left = 0, was = 0, then = 0, since = 0, top = null;
-  for (const {c, fin, p} of here) {
-    const v = wishPrice(c, fin) || 0;
-    cost += v;
-    if (!owned(c)) left += v;
-    if (p && v) { was += p; then += v; since++; }
-    if (!top || v > top.v) top = {v, name: c.name};
-  }
-  const have = here.filter(x => owned(x.c)), up = then - was;
+  const cost = here.reduce((t, {c, fin}) => t + (wishPrice(c, fin) || 0), 0), have = here.filter(x => owned(x.c));
   setTitle(l.name, `Watchlist · ${plural(here.length, "card")}`);
   const tools = `<div class="links pftools">${have.length ? `<button class="btn" data-wish-got>Take off the ${have.length === 1 ? "one" : have.length.toLocaleString()} you have</button>` : ""}<button class="btn" data-wish-rename>Rename</button><button class="btn" data-wish-delete>Delete watchlist</button></div>`;
-  const hero = !here.length ? `<div class="empty">Nothing on ${esc(l.name)} yet.<br>Open any card and tap <b>${esc(l.name)}</b> under Watchlists.</div>${tools}` : `
+  const hero = colBar(null, id) + (!here.length ? `<div class="empty">Nothing on ${esc(l.name)} yet.<br>Open any card and tap <b>${esc(l.name)}</b> under Watchlists.</div>${tools}` : `
     <div class="total"><div class="k">${esc(l.name)}</div><div class="v">${money(cost)}</div>
       <div class="sub">${here.length === 1 ? "What it's worth" : `What all ${here.length.toLocaleString()} are worth`}, Near Mint · prices ${esc(day(D.raw.prices))}</div></div>
-    <div class="graph" id="wishgraph"></div>
-    <div class="stats">
-      <div class="stat"><div class="k">Ones you don't have</div><div class="v">${money(left)}</div><div class="s">${plural(here.length - have.length, "card")}</div></div>
-      <div class="stat"><div class="k">Since you added them</div><div class="v ${up > .004 ? "up" : up < -.004 ? "down" : ""}">${since ? signed(up) : "—"}</div><div class="s">${since ? `were ${money(was)}` : "No prices yet"}</div></div>
-      <div class="stat"><div class="k">Top card</div><div class="v">${money(top.v || null)}</div><div class="s">${esc(top.name)}</div></div>
-      <div class="stat"><div class="k">You have</div><div class="v">${have.length.toLocaleString()} of ${here.length.toLocaleString()}</div><div class="s">in your collection</div></div>
-    </div>
-    ${all.length > here.length ? `<div class="note pad">${plural(all.length - here.length, "card")} on it ${all.length - here.length === 1 ? "isn't" : "aren't"} in the catalog any more.</div>` : ""}
-    ${tools}`;
-  cardList({hero, base: here.map(x => x.c), kind: "wish", wish: of, arrange: {id, sort: id === "bbwf" ? "dex" : null, from: `off ${l.name}`, order: () => l.order || null,
+    <div class="graph" id="wishgraph"></div>`);
+  const tail = !here.length ? "" : `${all.length > here.length ? `<div class="note pad">${plural(all.length - here.length, "card")} on it ${all.length - here.length === 1 ? "isn't" : "aren't"} in the catalog any more.</div>` : ""}${tools}`;
+  cardList({hero, tail, base: here.map(x => x.c), kind: "wish", wish: of, arrange: {id, sort: id === "bbwf" ? "dex" : null, from: `off ${l.name}`, order: () => l.order || null,
     save(order) { if (order) l.order = order; else delete l.order; colPersist(); },
     remove(c) { const was = l.cards; l.cards = was.filter(e => e.key !== c.key); colPersist(); return () => { l.cards = was; colPersist(); }; }}, placeholder: `Search ${l.name}`, showSet: () => true, filters: false, progress: true, empty: ""});
   if (!here.length) for (const q of ["#count", "#grid", ".tools", "#have"]) $(q)?.classList.add("hidden");
   else pastValue(here.map(x => ({c: x.c, fin: x.fin}))).then(past => {
     const el = $("#wishgraph");
-    if (el && past && CUR.kind === "wish" && CUR.path === "/wish/" + id) drawListGraph(el, "Value over time", past, `What the ${plural(here.length, "card")} on it now ${here.length === 1 ? "was" : "were"} worth.${flatNote(past, here.length)}`);
+    if (el && past && CUR.kind === "wish" && CUR.path === "/wish/" + id) drawListGraph(el, "Value over time", past);
   });
 }
 document.addEventListener("click", e => {

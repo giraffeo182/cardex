@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.44.0",
+      "date": "2026-12-26",
+      "title": "Watchlists match your collection",
+      "notes": [
+        "Watchlists have the same clean layout as your collection and portfolios: the line with All cards, Portfolios and Watchlists on top, then the graph, then the cards. The boxes in between are gone, and the Rename and Delete buttons are below the cards.",
+        "The These cards and Day by day buttons are gone from your collection's graph, and so is the text under the graphs, on sets too."
+      ]
+    },
+    {
       "version": "2.43.0",
       "date": "2026-12-26",
       "title": "One line at the top of your collection",
