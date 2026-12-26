@@ -458,7 +458,7 @@ function viewAbout() {
   const top = LOG.list?.[0];
   setTitle("Settings", top ? `Cardex ${top.version}` : "Cardex");
   if (top) store.set("seenVersion", top.version);
-  main.innerHTML = `${priceBar()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div><h2 class="sec">Offline</h2><div id="offline"></div>` + (!LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
+  main.innerHTML = `${priceBar()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>` + (!LOG.list ? `<div class="empty">Couldn't load the version history. Check your connection.</div>`
     : `<h2 class="sec">Version history</h2><div class="vers">${LOG.list.map((v, i) => `<div class="ver">
         <div class="hline"><b>v${esc(v.version)}${i ? "" : `<em class="tag">You're on this</em>`}</b><span>${esc(day(v.date))}</span></div>
         <h3>${esc(v.title)}</h3><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("")}</div>`);
@@ -964,7 +964,7 @@ function viewSearch() {
   if (!input.value && !matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
-function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false, eras = false, wish = null, arrange = null}) {
+function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false, eras = false, wish = null, arrange = null, tail = ""}) {
   const every = base, world = search || eras;
   // a watchlist keeps its own sort, and so does a set you've put in an order of your own
   const sorts = () => [...(arrange?.order() ? [["own", "My order"]] : []), ...SORTS[kind]], known = v => [...sorts(), ...MOVES].some(([k]) => k === v);
@@ -979,7 +979,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
       <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${options()}</select></div>
       <div class="then hidden" id="then"></div><div class="chips small hidden" id="moves"></div>${eras ? `<div class="chips" id="eras"></div>` : ""}
       <div class="chips small hidden" id="read"></div><div class="chips hidden" id="langs"></div><div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
-    <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>`;
+    <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>${tail}`;
   const rep = isRep || (c => c.of >= 0);
   let tog = [];
   // how much of this set or Pokémon you have, and the Have / Need chips' counts
@@ -2039,7 +2039,6 @@ function drawListGraph(el, title, past, note) {
 const flatNote = ({flat: n, none, slabs}, of) => (slabs ? ` ${slabs === 1 ? "Your slab is" : `Your ${slabs} slabs are`} counted at today's value, as slabs have no past prices here.` : "") + (n && n < of ? ` ${plural(n, "card")} with no past prices ${n === 1 ? "is" : "are"} counted at today's.` : "")
   + (none ? ` ${plural(none, "card")} with no price ${none === 1 ? "isn't" : "aren't"} counted.` : "");
 
-const OFFER = 80;                            // a card show offer, % of market
 const valueOf = pf => COL.data.cards.reduce((t, e) => { const c = D.byKey.get(e.key); return c ? t + worth(c, copiesIn(e, pf)) : t; }, 0);
 const SEL = {on: false, ids: new Set()};     // picking cards to put in a portfolio or remove
 function viewCol() {
@@ -2049,14 +2048,8 @@ function viewCol() {
   const waiting = mine.some(x => !CV.has(x.c.id) && x.copies.some(y => condOf(y) !== "NM")) || SL.busy;
   loadSlabs(allSlabs());
   loadConds(D.cards.length ? COL.data.cards.map(e => D.byKey.get(e.key)).filter(Boolean) : []);
-  let value = 0, copies = 0, paid = 0, paidValue = 0, paidN = 0, best = null;
-  for (const {c, copies: xs} of mine) {
-    value += worth(c, xs); copies += xs.length;
-    const p = paidFor(c, xs);
-    paid += p.sum; paidValue += p.worth; paidN += p.n;
-    for (const x of xs) { const p = copyPrice(c, x).p || 0; if (!best || p > best.p) best = {p, name: c.name + (x.gr ? ` ${gradeName(x.gr)}` : "")}; }
-  }
-  const gain = paidValue - paid;
+  let value = 0, copies = 0;
+  for (const {c, copies: xs} of mine) { value += worth(c, xs); copies += xs.length; }
   setTitle("Collection", `${plural(copies, "card")} · ${money(value)}`);
   let h = store.get(historyKey(pf), {});
   if (!waiting && COL.data.cards.length) {
@@ -2082,18 +2075,12 @@ function viewCol() {
     <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}</div>
       <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div></div>
     <div class="graph" id="colgraph"></div>
-    <div class="stats">
-      <div class="stat"><div class="k">You paid</div><div class="v">${paidN ? money(paid) : "—"}</div><div class="s">${paidN ? `for ${plural(paidN, "card")}` : "Add it on a card's page"}</div></div>
-      <div class="stat"><div class="k">Gain</div><div class="v ${gain > 0.004 ? "up" : gain < -0.004 ? "down" : ""}">${paidN ? signed(gain) : "—"}</div><div class="s">${paidN ? "on the cards with a price paid" : "Value minus what you paid"}</div></div>
-      <div class="stat"><div class="k">Card show offer</div><div class="v">${money(value * OFFER / 100)}</div><div class="s">${OFFER}% of market</div></div>
-      <div class="stat"><div class="k">Top card</div><div class="v">${money(best.p)}</div><div class="s">${esc(best.name)}</div></div>
-    </div>
-    ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}
-    ${tools}${here ? "" : backupPanel()}
-    <h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
-      ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
     <div class="sechead"><h2 class="sec">${here ? "Cards" : "Your cards"}</h2><button class="btn" data-select>${SEL.on ? "Cancel" : "Select"}</button></div>`);
-  cardList({hero, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
+  // under the cards, so there's nothing between the graph and them
+  const tail = !mine.length ? "" : `<h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
+      ${sets.length > 4 ? `<details><summary>All ${sets.length} sets</summary>${sets.slice(4).map(setRow).join("")}</details>` : ""}</div>
+    ${items.length > mine.length ? `<div class="note pad">${plural(items.length - mine.length, "card")} of yours isn't in the catalog any more, so it isn't counted.</div>` : ""}${tools}`;
+  cardList({hero, tail, base: mine.map(x => x.c), kind: "col", placeholder: here ? `Search ${here.name}` : "Search your cards", showSet: () => true, filters: false, empty: ""});
   if (mine.length) drawColGraph(mine, h);
   drawCC(); ccSync();
   if (!mine.length) for (const id of ["#count", "#grid", ".tools"]) $(id)?.classList.add("hidden");
@@ -2431,7 +2418,7 @@ document.addEventListener("click", e => {
 });
 
 /* ---- a copy of the collection to keep somewhere else */
-const backupPanel = () => `<div class="panel"><div><b>Saved on this phone</b></div>
+const backupPanel = () => `<div class="panel"><div><b>Collection backup</b></div>
     <div class="muted">${store.get("backupAt", null) ? `Last backed up ${esc(day(store.get("backupAt")))}. ` : ""}Your collection is only on this phone. Save a backup file now and then so you can bring it back on a new one.</div>
     <div class="links">${COL.data.cards.length || COL.data.wishes.length ? `<button class="btn" data-backup>Save a backup</button>` : ""}<button class="btn" data-restore>Restore one</button></div>
     <input type="file" id="restore" accept=".json,application/json" class="hidden"></div>`;
@@ -2446,7 +2433,7 @@ async function saveBackup() {
       setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
     }
     store.set("backupAt", today);
-    if (CUR.kind === "col") rerender();
+    if (["col", "about"].includes(CUR.kind)) rerender();
   } catch (e) { if (e.name !== "AbortError") toast(`Couldn't save a backup: ${e.message}`); }
 }
 document.addEventListener("change", async e => {

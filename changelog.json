@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.42.0",
+      "date": "2026-12-26",
+      "title": "Your cards are right under the graph",
+      "notes": [
+        "On the Collection page and in portfolios, your cards now start right under the graph. The boxes for what you paid, gain, card show offer and top card are gone. What you paid for a card is still on its own page.",
+        "Your sets are at the bottom, below the cards. So are a portfolio's Rename and Delete buttons.",
+        "Saving and restoring a backup moved to Settings."
+      ]
+    },
+    {
       "version": "2.41.0",
       "date": "2026-12-26",
       "title": "Go back in time in your collection too",
