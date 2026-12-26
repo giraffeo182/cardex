@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.50.0",
+      "date": "2026-12-26",
+      "title": "One recent sale per condition",
+      "notes": [
+        "Recently sold on a card's page now has one spot per condition, always in order: NM, LP, MP, HP, DMG. Each has the last one sold with photos. If there's none, it says No pic and gives the last sale without one.",
+        "Slabs aren't in it anymore, since sellers list them as Near Mint whatever the grade. They're still in the list of sales further down.",
+        "Cardex now holds on to the last photo of each condition, so more of them will have one as cards sell."
+      ]
+    },
+    {
       "version": "2.49.1",
       "date": "2026-12-26",
       "title": "Selected cards keep their own border",

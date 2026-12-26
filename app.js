@@ -3789,8 +3789,23 @@ function soldShots(c) {
   const kind = sheetKind(c), R = FIN.R[0], has = c.fin?.some(([k]) => k === "R");
   return (COND.of.get(c.id)?.ph || []).filter(x => x[9].length && (has && /\brev(erse)?\b/i.test(x[7]) ? R : x[1]) === kind);
 }
+// the last one of each condition, best first: the last with photos, or the last one
+// there was. Slabs are sold as Near Mint whatever their grade, so they don't count
+function lastOfEach(c, p, kind, sold) {
+  const all = soldOf(p, kind), ids = new Set(sold.map(x => x[6]));
+  return CONDS.map(([code]) => {
+    const x = sold.filter(x => x[2] === code).sort((a, b) => b[0].localeCompare(a[0]))[0];
+    if (x) return {code, d: x[0], a: x[3], b: x[3], ph: x};
+    // (one with photos that isn't in sold is of another version, going by its title)
+    return {code, ...all.find(x => x.code === code && !x.slab && !(x.ph && !ids.has(x.ph[6]))), ph: null};
+  });
+}
+function soldTile(x) {
+  const name = condName(x.code), text = `<b>${x.code}</b>${x.d ? `<span class="p">${span(x.a, x.b)}</span><span>${x.week ? "Week of " : ""}${esc(day(x.d))}</span>` : "<span>None sold</span>"}`;
+  return x.ph ? `<button data-shots="${esc(x.ph[6])}" aria-label="${name}, ${money(x.a)}, ${esc(day(x.d))}: see photos"><img src="${shot(x.ph[9][0], 300)}" alt="" loading="lazy">${text}</button>` : `<div><span class="none">No pic</span>${text}</div>`;
+}
 function photosBox(c) {
-  const p = COND.of.get(c.id), kind = sheetKind(c), sold = soldShots(c), SHOWN = 6;
+  const p = COND.of.get(c.id), kind = sheetKind(c), sold = soldShots(c).filter(x => !slabIn(x)), SHOWN = 6;
   const what = verName(c) && c.fin.length > 1 ? `, ${esc(verName(c).toLowerCase())}` : "", name = CONDS.find(([k]) => k === sheetCond)[1];
   OFFERS = offersOf(c);
   const rows = OFFERS.map(offerRow), here = OFFERS.some(x => x.code.split("/").includes(sheetCond)), ebay = OFFERS.some(x => x.site === "eBay"), tcg = OFFERS.some(x => x.site === "TCGplayer");
@@ -3801,8 +3816,7 @@ function photosBox(c) {
   const shown = rows.length ? `<h3 class="sech">For sale now${what}</h3><div class="note why">${here ? `${name} ones first, then by price.` : `No ${name} ones here, so these are the other conditions.`}${dear}</div>
     <div class="offers">${rows.slice(0, SHOWN).join("")}</div>${rows.length > SHOWN ? `<details class="older"><summary>${rows.length - SHOWN} more</summary><div class="offers">${rows.slice(SHOWN).join("")}</div></details>` : ""}
     <div class="note">${as}. The condition is what the seller says. ${more}.</div>` : "";
-  const gone = sold.length ? `<h3 class="sech">Recently sold with photos${what}</h3><div class="note why">On TCGplayer. The condition is what the seller called it. Tap one to look closer.</div><div class="shots">${sold.map(x =>
-    `<button data-shots="${esc(x[6])}"><img src="${shot(x[9][0], 300)}" alt="" loading="lazy">${x[9].length > 1 ? `<i>${x[9].length}</i>` : ""}<b>${money(x[3])}</b><span>${x[2]}${slabIn(x) ? ` · ${esc(slabIn(x))}` : ""}</span><span>${esc(day(x[0]))}</span><em>${esc(x[7])}</em></button>`).join("")}</div>` : "";
+  const gone = sold.length ? `<h3 class="sech">Recently sold on TCGplayer${what}</h3><div class="shots">${lastOfEach(c, p, kind, sold).map(soldTile).join("")}</div>` : "";
   return gone + shown || (p || c.x ? `<div class="note">No listings of this one here yet. ${more}.</div>` : "");
 }
 function openOffer(x) {
