@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.55.0",
+      "date": "2026-12-26",
+      "title": "Sets in English, Japanese or Chinese",
+      "notes": [
+        "Sets has EN, JP and CN buttons next to the search box. It opens on the one you used last.",
+        "CN has the Chinese cards that were never printed in English or Japanese, not whole Chinese sets. The few from other languages are under them.",
+        "The sets now start right at the top. Gainers and fallers moved to the Search page, and language exclusives are there too, under Language exclusives."
+      ]
+    },
+    {
       "version": "2.54.0",
       "date": "2026-12-26",
       "title": "Light or dark",

@@ -130,10 +130,12 @@ select.sort, .fbtn, .pfs select.chip { appearance: none; -webkit-appearance: non
 .try .chip { color: var(--text); }
 .subsets { grid-column: 1 / -1; min-width: 0; padding: 0 2px 20px; }
 .subsets details { border-bottom: 1px solid var(--line); }
-.subsets summary { display: flex; align-items: center; gap: 8px; padding: 14px 2px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
+.subsets summary, .subsets .go { display: flex; align-items: center; gap: 8px; padding: 14px 2px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
 .subsets summary::-webkit-details-marker { display: none; }
 .subsets summary .n { font-size: 12.5px; font-weight: 500; color: var(--faint); }
-.subsets summary::after { content: ""; width: 8px; height: 8px; margin: -4px 6px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.subsets .go { border-bottom: 1px solid var(--line); }
+.subsets summary::after, .subsets .go::after { content: ""; width: 8px; height: 8px; margin: -4px 6px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.subsets .go::after { margin-top: 0; transform: rotate(-45deg); }
 .subsets details[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
 .subsets details .try { padding-bottom: 16px; }
 .subsets .try { justify-content: flex-start; margin: 0; gap: 6px; }
@@ -189,6 +191,9 @@ select.sort, .fbtn, .pfs select.chip { appearance: none; -webkit-appearance: non
 .more { height: 1px; }
 
 /* ---- sets */
+.slang { flex: none; display: flex; height: 40px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.slang button { min-width: 36px; padding: 0 8px; border-radius: 9px; font-size: 13px; font-weight: 600; text-align: center; color: var(--muted); }
+.slang button.on { background: var(--accent); color: var(--accent-ink); }
 .era h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 20px 14px 10px; }
 .era h3 { font-size: 13px; color: var(--muted); margin: 14px 14px 8px; font-weight: 500; }
 .sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 10px; padding: 0 12px; }
@@ -315,9 +320,6 @@ table.conds { width: 100%; border-collapse: collapse; margin-top: 16px; font-siz
 .panel progress::-webkit-progress-bar { background: var(--panel2); }
 .panel progress::-webkit-progress-value { background: var(--accent); }
 .panel progress::-moz-progress-bar { background: var(--accent); }
-.golink { display: flex; align-items: center; justify-content: space-between; }
-.golink > span { display: grid; gap: 2px; }
-.golink svg { width: 20px; height: 20px; flex: none; color: var(--faint); }
 .panel summary { cursor: pointer; margin-top: 8px; color: var(--muted); }
 .panel details.solo summary { display: none; }
 .pricebar .prow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

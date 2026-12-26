@@ -360,7 +360,7 @@ function draw(r) {
   CUR.progress = null; CUR.tile = null; CUR.ver = null; CUR.arrange = null; CUR.then = ""; CUR.past = null; main.onclick = null;
   clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1;
   if (CUR.io) CUR.io.disconnect();
-  const tab = {set: "sets", only: "sets", movers: "sets", mon: "dex", wish: "col"}[r.kind] || r.kind;
+  const tab = {set: "sets", only: "search", movers: "search", mon: "dex", wish: "col"}[r.kind] || r.kind;
   for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === tab);
   $("#back").classList.toggle("hidden", !["set", "mon", "about", "log", "only", "movers", "wish"].includes(r.kind));
   $("#info").classList.toggle("hidden", r.kind === "about");
@@ -401,45 +401,55 @@ document.addEventListener("click", e => {
 });
 $("#back").onclick = () => {
   if (CUR.from) history.back();
-  else location.replace(CUR.kind === "mon" ? "#/dex" : CUR.kind === "wish" ? "#/col" : "#/sets");
+  else location.replace(CUR.kind === "mon" ? "#/dex" : CUR.kind === "wish" ? "#/col" : ["only", "movers"].includes(CUR.kind) ? "#/search" : "#/sets");
 };
 
 /* ================================================================ sets */
 // a main set: has a logo, or is a big new expansion whose logo isn't out yet
 const isMain = s => !!s.logo || (s.count >= 100 && s.era !== "Other Promos & Reprints" && !/battle academy|trainer kit/i.test(s.name));
+// which sets the Sets page shows: English, Japanese, or the ones in neither
+const SETLANGS = [["en", "EN", "English"], ["jp", "JP", "Japanese"], ["cn", "CN", "Chinese"]];
+const langOf = s => s.ww ? "cn" : s.jp ? "jp" : "en";
 function viewSets() {
   const n = D.cards.length, at = D.raw.prices || D.raw.catalog;
   setTitle("Cardex", `${n.toLocaleString()} cards · ${D.sets.length} sets${at ? " · prices " + day(at) : ""}`);
-  const f = CUR.f = MEM.get(CUR.path)?.f || {q: ""};
-  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}</div></div><div id="moverslink"></div><div id="onlylink"></div><div id="sets"></div>`;
+  const f = CUR.f = MEM.get(CUR.path)?.f || {q: "", lang: SETLANGS.find(([k]) => k === store.get("setLang", "en"))?.[0] || "en"};
+  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}<div class="slang" id="setlang" role="group" aria-label="Language">${SETLANGS.map(([k, t, name]) => `<button data-lang="${k}" aria-label="${name}">${t}</button>`).join("")}</div></div></div><div id="sets"></div>`;
   const list = $("#sets");
   const tile = s => `<a class="stile" href="#/set/${esc(s.slug)}">
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
       <div class="sname">${esc(s.name)}</div>
       <div class="sfoot"><span>${esc(day(s.date))}</span><span>${s.count.toLocaleString()}${s.code ? " · " + esc(s.code) : ""}</span></div></a>`;
-  const only = D.cards.filter(c => c.only).length;
   const fill = () => {
     const words = fold(f.q).split(/\s+/).filter(Boolean);
-    $("#moverslink").innerHTML = words.every(w => fold("Gainers and fallers biggest price movers drops growers falling").includes(w))
-      ? `<a class="panel golink" href="#/movers"><span><b>Gainers and fallers</b><span class="muted">The biggest price changes, for all cards or one era</span></span>${ICON.next}</a>` : "";
-    $("#onlylink").innerHTML = only && words.every(w => fold("Language exclusives Japanese Chinese Korean only in other languages").includes(w))
-      ? `<a class="panel golink" href="#/only"><span><b>Language exclusives</b><span class="muted">${only.toLocaleString()} cards never printed in English</span></span>${ICON.next}</a>` : "";
-    const ok = s => words.every(w => fold(`${s.name} ${s.code || ""} ${s.era}`).includes(w));
-    // sets with a logo by era, then the rest (promos, kits, reprint groups)
-    const japan = D.sets.filter(s => s.jp && !s.ww && ok(s)), world = new Map(), years = new Map();
-    for (const s of japan) { const y = s.date.slice(0, 4) || "No date"; years.set(y, [...(years.get(y) || []), s]); }
-    for (const s of D.sets) if (s.ww && ok(s)) world.set(s.ww, [...(world.get(s.ww) || []), s]);
-    const eras = D.eras.filter(e => !e.jp).map(e => ({name: e.name, sets: e.sets.map(i => D.sets[i]).filter(ok)}));
-    const main_ = eras.map(e => [e, e.sets.filter(isMain)]).filter(([, s]) => s.length);
-    const more = eras.map(e => [e, e.sets.filter(s => !isMain(s))]).filter(([, s]) => s.length);
-    list.innerHTML = main_.map(([e, s]) => `<section class="era"><h2>${esc(e.name)}</h2><div class="sgrid">${s.map(tile).join("")}</div></section>`).join("") +
-      (more.length ? `<section class="era"><h2>Promos, kits &amp; reprints</h2>${more.map(([e, s]) =>
-        `<h3>${esc(e.name)}</h3><div class="sgrid bare">${s.map(tile).join("")}</div>`).join("")}</section>` : "") +
-      (years.size ? `<section class="era"><h2>Japanese</h2>${[...years].map(([y, s]) =>
-        `<h3>${esc(y)}</h3><div class="sgrid bare tall">${s.map(tile).join("")}</div>`).join("")}</section>` : "") +
-      (world.size ? `<section class="era"><h2>Only in other languages</h2>${[...world].map(([l, s]) =>
-        `<h3>${esc(l)}</h3><div class="sgrid bare tall">${s.map(tile).join("")}</div>`).join("")}</section>` : "") ||
-      `<div class="empty">No sets match.</div>`;
+    const ok = s => words.every(w => fold(`${s.name} ${s.code || ""} ${s.era} ${s.ww || ""}`).includes(w));
+    for (const b of $("#setlang").children) { b.classList.toggle("on", b.dataset.lang === f.lang); b.setAttribute("aria-pressed", b.dataset.lang === f.lang); }
+    const found = D.sets.filter(ok), here = found.filter(s => langOf(s) === f.lang);
+    const by = key => here.reduce((m, s) => m.set(key(s), [...(m.get(key(s)) || []), s]), new Map());
+    const era = (title, inside) => `<section class="era"><h2>${esc(title)}</h2>${inside}</section>`, tall = s => `<div class="sgrid bare tall">${s.map(tile).join("")}</div>`;
+    if (!here.length) {
+      const [, , name] = SETLANGS.find(([k]) => k === f.lang);
+      list.innerHTML = `<div class="empty">No ${name} sets match.</div><div class="try">${SETLANGS.map(([k, , t]) => [k, t, found.filter(s => langOf(s) === k).length]).filter(([, , n]) => n)
+        .map(([k, t, n]) => `<button class="chip" data-lang="${k}">${t}<span class="n">${n}</span></button>`).join("")}</div>`;
+    } else if (f.lang === "jp") list.innerHTML = [...by(s => s.date.slice(0, 4) || "No date")].map(([y, s]) => era(y, tall(s))).join("");
+    // only the cards that were never in English or Japanese, so that's what it says
+    else if (f.lang === "cn") {
+      const {Chinese, ...rest} = Object.fromEntries(by(s => s.ww));
+      list.innerHTML = (Chinese ? era("Chinese exclusives", tall(Chinese)) : "") +
+        (Object.keys(rest).length ? era("Other languages", Object.entries(rest).map(([l, s]) => `<h3>${esc(l)}</h3>${tall(s)}`).join("")) : "");
+    } else {
+      // sets with a logo by era, then the rest (promos, kits, reprint groups)
+      const eras = D.eras.filter(e => !e.jp).map(e => ({name: e.name, sets: e.sets.map(i => D.sets[i]).filter(ok)}));
+      const main_ = eras.map(e => [e, e.sets.filter(isMain)]).filter(([, s]) => s.length);
+      const more = eras.map(e => [e, e.sets.filter(s => !isMain(s))]).filter(([, s]) => s.length);
+      list.innerHTML = main_.map(([e, s]) => era(e.name, `<div class="sgrid">${s.map(tile).join("")}</div>`)).join("") +
+        (more.length ? era("Promos, kits & reprints", more.map(([e, s]) => `<h3>${esc(e.name)}</h3><div class="sgrid bare">${s.map(tile).join("")}</div>`).join("")) : "");
+    }
+  };
+  main.onclick = e => {
+    const b = e.target.closest("[data-lang]");
+    if (!b || b.dataset.lang === f.lang) return;
+    f.lang = b.dataset.lang; store.set("setLang", f.lang); fill(); window.scrollTo(0, 0);
   };
   wireSearch(v => { f.q = v; fill(); });
   fill();
@@ -940,9 +950,11 @@ const COUNTS = {of: null, n: new Map(), open: new Set()};
 function drawSubsets(el) {
   if (COUNTS.of !== D) { COUNTS.of = D; COUNTS.n = new Map(); }
   const all = Search.subsets(), left = [];
-  el.innerHTML = all.map(([title, items]) => `<details data-section="${esc(title)}" ${COUNTS.open.has(title) ? "open" : ""}><summary>${esc(title)}<span class="n">${items.length}</span></summary><div class="try">${items.map(x => {
+  el.innerHTML = `<a class="go" href="#/movers">Gainers and fallers</a>` + all.map(([title, items]) => `<details data-section="${esc(title)}" ${COUNTS.open.has(title) ? "open" : ""}><summary>${esc(title)}<span class="n">${items.length}</span></summary><div class="try">${items.map(x => {
     const n = x.n ?? COUNTS.n.get(x.label);
-    return `<button class="chip" data-try="${esc(x.say)}" data-count="${esc(x.label)}">${esc(x.label)}<span class="n">${n === undefined ? "" : n.toLocaleString()}</span></button>`;
+    const inside = `data-count="${esc(x.label)}">${esc(x.label)}<span class="n">${n === undefined ? "" : n.toLocaleString()}</span>`;
+    // (all the exclusives have a page of their own, with their languages to filter by)
+    return x.label === "Language exclusives" ? `<a class="chip" href="#/only" ${inside}</a>` : `<button class="chip" data-try="${esc(x.say)}" ${inside}</button>`;
   }).join("")}</div></details>`).join("");
   let busy = false;
   const more = () => {
