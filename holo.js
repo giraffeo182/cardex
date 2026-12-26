@@ -195,11 +195,11 @@ const Holo = (() => {
     uniform float tall, at;     // at: 0 no foil, 1 the picture, 2 all but that, 3 everywhere
     float lum(vec2 p) { return dot(texture2D(card, p).rgb, vec3(.3, .59, .11)); }
     float box(vec4 b, vec2 p) { vec2 s = vec2(.004, .003), m = smoothstep(b.xy - s, b.xy + s, p) * (1. - smoothstep(b.zw - s, b.zw + s, p)); return m.x * m.y; }
-    vec3 colors(float h) { return .5 + .5 * cos(6.2832 * (h + vec3(0., .33, .67))); }
+    vec3 colors(float h) { return .54 + .36 * cos(6.2832 * (h + vec3(0., .33, .67))); }
     void main() {
       vec2 p = vec2(v.x, v.y * tall), mid = p - vec2(.5, tall * .5);
       vec3 c = texture2D(card, v).rgb;
-      vec2 light = vec2(-tilt.x, tilt.y) * vec2(.75, .95) + vec2(-.12, -.22);
+      vec2 light = vec2(-tilt.x, tilt.y) * vec2(.6, .75) + vec2(-.12, -.22);
       float near = exp(-dot(mid - light, mid - light) / .24), l = dot(c, vec3(.3, .59, .11));
       if (at > .5) {
         float art = box(win, v), inside = box(vec4(.035, .025, .965, .975), v);
@@ -207,12 +207,12 @@ const Holo = (() => {
         vec4 t = texture2D(pat, (p - from) / tile);
         vec2 slope = vec2(lum(v + vec2(px.x, 0.)) - lum(v - vec2(px.x, 0.)), lum(v + vec2(0., px.y)) - lum(v - vec2(0., px.y)));
         float roll = tilt.x * 1.1 - tilt.y * .9;
-        float h = dot(p, hue.xy) * hue.z + roll * 1.6 + dot(slope, vec2(1., .7)) * how.w;
+        float h = dot(p, hue.xy) * hue.z + roll * .65 + dot(slope, vec2(1., .7)) * how.w;
         vec3 smooth_ = colors(h);
         // a stripe of light that goes across as it turns
-        float sweep = pow(.5 + .5 * cos(6.2832 * (dot(p, normalize(hue.xy)) * .85 + roll * 1.3 + dot(slope, vec2(.6)) * how.w * .4)), 3.);
-        float flash = pow(.5 + .5 * cos(6.2832 * (t.g * 2. + roll * 2.4 + dot(p, vec2(.5, .3)))), 5.) * t.r;
-        float dust = step(.93, t.b) * pow(.5 + .5 * cos(6.2832 * (t.b * 90. + roll * 4.)), 6.);
+        float sweep = pow(.5 + .5 * cos(6.2832 * (dot(p, normalize(hue.xy)) * .85 + roll * .55 + dot(slope, vec2(.6)) * how.w * .4)), 3.);
+        float flash = pow(.5 + .5 * cos(6.2832 * (t.g * 2. + roll * 1.1 + dot(p, vec2(.5, .3)))), 5.) * t.r;
+        float dust = step(.93, t.b) * pow(.5 + .5 * cos(6.2832 * (t.b * 90. + roll * 1.8)), 6.);
         vec3 foil = smooth_ * how.x * (.16 + .5 * sweep + .5 * near)
           + mix(colors(h + t.g), vec3(1.), .3) * how.y * flash * (.3 + .7 * near + .3 * sweep)
           + mix(smooth_, vec3(1.), .6) * how.z * dust * (.3 + near + sweep);
@@ -220,7 +220,7 @@ const Holo = (() => {
         // it shows through light ink more than through dark
         foil *= where * mix(.55, 1., smoothstep(.03, .6, l));
         c *= 1. - .16 * where * (1. - near);
-        c = 1. - (1. - c) * (1. - clamp(foil * .92, 0., 1.)) + c * foil * .35;
+        c = 1. - (1. - c) * (1. - clamp(foil * .62, 0., 1.)) + c * foil * .24;
       }
       gl_FragColor = vec4(c + (at > .5 ? .1 : .16) * near * (1. - l * .5), 1.);
     }`;
@@ -282,7 +282,8 @@ const Holo = (() => {
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const toward = (a, b, n) => { const v = a.map((x, i) => x + (b[i] - x) * n), d = Math.hypot(...v) || 1; return v.map(x => x / d); };
   const clamp = (x, m = 1) => Math.max(-m, Math.min(m, x));
-  const MOST = 24;                       // how far it leans, in degrees
+  const MOST = 16;                       // how far it leans, in degrees
+  const TURN = 1.4;                      // how much of that for turning the phone: all of it at about 45 degrees
 
   // Shows it in el, a page over the rest that has one .holo (with the picture in
   // it, for till the foil's there and if it can't be). foil: a promise of
@@ -299,7 +300,7 @@ const Holo = (() => {
       if (held || over) return;
       const across = dot(still.x, now.z), up = dot(still.y, now.z), way = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180;
       moved = true;
-      tx = clamp((across * Math.cos(way) + up * Math.sin(way)) * 2.6); ty = clamp((up * Math.cos(way) - across * Math.sin(way)) * 2.6);
+      tx = clamp((across * Math.cos(way) + up * Math.sin(way)) * TURN); ty = clamp((up * Math.cos(way) - across * Math.sin(way)) * TURN);
     };
     const listen = () => { if (!stop.signal.aborted) window.addEventListener("deviceorientation", turned, on); };
     // an iPhone asks first, and only from a tap
@@ -308,7 +309,7 @@ const Holo = (() => {
 
     const lean = (px, py) => { const r = el.getBoundingClientRect(); return [px / r.width, py / r.height]; };
     const grab = (px, py) => { held = {px, py, x, y}; moved = true; };
-    const drag = (px, py) => { const [dx, dy] = lean(px - held.px, py - held.py); tx = clamp(held.x + dx * 2.6); ty = clamp(held.y - dy * 3.4); };
+    const drag = (px, py) => { const [dx, dy] = lean(px - held.px, py - held.py); tx = clamp(held.x + dx * 2); ty = clamp(held.y - dy * 2.6); };
     const drop = () => { if (held) { held = null; tx = ty = 0; still = null; } };
     // fingers as touches and not pointers: a phone takes those away when it thinks it's a scroll
     card.addEventListener("touchstart", e => { if (e.touches.length === 1) grab(e.touches[0].clientX, e.touches[0].clientY); }, {...on, passive: true});
@@ -348,9 +349,9 @@ const Holo = (() => {
       if (!el.isConnected || !el.offsetWidth) { stop.abort(); brush?.done(); brush = null; if (el.isConnected) el.remove(); return; }
       // it turns a little by itself first, till it's moved
       const s = (now - t0) / 1000;
-      if (!moved && !calm && s < 3.2) { const f = Math.sin(Math.PI * s / 3.2); tx = .55 * f * Math.sin(s * 3.1); ty = .3 * f * Math.cos(s * 2.3); } else if (!moved) tx = ty = 0;
+      if (!moved && !calm && s < 3.2) { const f = Math.sin(Math.PI * s / 3.2); tx = .45 * f * Math.sin(s * 3.1); ty = .25 * f * Math.cos(s * 2.3); } else if (!moved) tx = ty = 0;
       // (by the clock, so it's as quick on a screen that draws twice as often)
-      const n = 1 - Math.exp(-Math.min(100, Math.max(0, now - last)) / 110);
+      const n = 1 - Math.exp(-Math.min(100, Math.max(0, now - last)) / 150);
       last = now; x += (tx - x) * n; y += (ty - y) * n;
       const is = `${x.toFixed(4)} ${y.toFixed(4)}`;
       if (is !== shown) {
