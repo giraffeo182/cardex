@@ -441,6 +441,27 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .conds td.est { color: var(--muted); }
 .conds.prices td { font-variant-numeric: tabular-nums; }
 .conds.prices td .s { display: block; }
+.conds.prices th, .conds.prices td { padding: 8px 6px; }
+.conds.prices th:first-child, .conds.prices td:first-child { padding-left: 10px; font-weight: 600; }
+.conds.prices th:last-child, .conds.prices td:last-child { padding-right: 10px; }
+.conds.prices th { white-space: nowrap; }
+.conds.prices tbody tr { cursor: pointer; }
+.conds.prices tr.on { background: var(--panel2); }
+.acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.acts > div { display: contents; }
+.acts .btn { padding: 0 8px; min-height: 46px; height: auto; }
+.acts .btn small { display: block; font-size: 11.5px; font-weight: 500; line-height: 1.2; }
+.acts .ownbox { grid-column: 1 / -1; margin-top: 0; }
+.acts .ownbox ~ *, .acts:has(.ownbox) #wishbox > *, .acts .chips { grid-column: 1 / -1; }
+.acts .chips { padding: 0; }
+.folds { display: grid; gap: 8px; margin-top: 22px; }
+.fold { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; }
+.fold:not(:has(> div:not(:empty))) { display: none; }
+.fold > summary { padding: 13px 0; font-size: 15px; font-weight: 600; cursor: pointer; }
+.fold[open] { padding-bottom: 12px; }
+.fold[open] > summary + div .sech:first-child, .fold > div:empty + div > .sech:first-child { margin-top: 4px; }
+.fold .stats.inpage { margin-top: 0; }
+.fold .stat { background: var(--bg); }
 .myprice { margin-top: 10px; max-width: 220px; }
 .copy { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .copyrow { display: flex; gap: 8px; align-items: end; min-width: 0; }
@@ -456,10 +477,6 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .pfs select.chip { flex: 1 1 0; min-width: 0; padding-right: 24px; color: var(--text); text-overflow: ellipsis; overflow: hidden; cursor: pointer; }
 .pfs select.chip.on { background-color: var(--accent); color: var(--accent-ink); }
 .pfs option { background: var(--panel); color: var(--text); font-weight: 400; }
-.wishrow { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.wishrow > span { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-.wishrow > span svg { width: 16px; height: 16px; }
-.wishrow .chips { padding: 0; }
 .pftools { padding: 0 12px; margin-top: 12px; }
 .cbar { display: flex; justify-content: space-between; align-items: center; }
 .cbar .count { flex: 1; min-width: 0; }

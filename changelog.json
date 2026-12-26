@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.52.0",
+      "date": "2026-12-26",
+      "title": "Shorter card pages",
+      "notes": [
+        "The condition buttons are right under the price, and Add to collection and Add to watchlist share one line. If you have watchlists, tap the button to pick which.",
+        "Prices by condition has the cheapest one for sale in each condition too. Tap a row to pick that condition.",
+        "For sale now shows the three cheapest in the condition you picked. The rest are under it, folded away.",
+        "Sales history (TCGplayer's and eBay's) and About this price (where the market price comes from, the year's low and high, the middle asking price) are folded at the bottom. They stay open or closed the way you leave them.",
+        "Gone, because the page already said it somewhere else: the lowest listing and last sold lines under the price, the second price over the graph, and most of the small gray notes. The links to PriceCharting, eBay and TCGplayer are at the very bottom."
+      ]
+    },
+    {
       "version": "2.51.0",
       "date": "2026-12-26",
       "title": "Sold photos and prices, each on their own",

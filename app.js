@@ -1893,13 +1893,14 @@ function drawGraph(el, title, pts) {
   const X = d => 100 - age(d) / (age(p[0][0]) || 1) * 100, Y = v => (1 - (v - lo + room) / (hi - lo + 2 * room)) * 100;
   const path = p.map(([d, v]) => `${X(d).toFixed(2)},${Y(v).toFixed(2)}`).join(" L"), usd = v => v >= 100 ? "$" + Math.round(v).toLocaleString("en-US") : money(v);
   const was = vs[0], now = vs[vs.length - 1], pct = Math.round((now / was - 1) * 100), way = now - was > .004 ? "up" : was - now > .004 ? "down" : "";
-  el.innerHTML = `${beside ? "" : `<div class="ghead"><div class="k">${esc(title)}</div><div class="gv"></div></div>`}
+  const own = el.id === "cardgraph";
+  el.innerHTML = `${beside ? "" : `<div class="ghead">${own ? "" : `<div class="k">${esc(title)}</div>`}<div class="gv"></div></div>`}
     <div class="gplot" role="img" aria-label="${esc(title)}: ${usd(was)} on ${esc(day(p[0][0]))}, ${usd(now)} now">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0,100 L${path} L100,100 Z"/><path class="line" d="M${path}"/></svg>
       <span class="gy" style="top:${Y(hi)}%">${usd(hi)}</span>${hi > lo ? `<span class="gy low" style="top:${Y(lo)}%">${usd(lo)}</span>` : ""}<i class="gx hidden"></i><b class="gdot hidden"></b></div>
     <div class="gdays"><span>${esc(day(p[0][0]))}</span><span>Now - ${esc(day(pts[pts.length - 1][0]))}</span></div>
     ${spans.length > 1 ? `<div class="gspans" role="group" aria-label="How far back">${spans.map(([k]) => `<button class="${k === key ? "on" : ""}" data-span="${k}">${k}</button>`).join("")}</div>` : ""}`;
-  const head = beside ? changeSince(was, now, p[0][0]) : `<b>${money(now)}</b> <span class="${way}">${signed(now - was)}${was >= .01 ? ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toLocaleString()}%)` : ""}</span> <span>${words || "since " + esc(day(p[0][0]))}</span>`;
+  const head = beside ? changeSince(was, now, p[0][0]) : `${own ? "" : `<b>${money(now)}</b> `}<span class="${way}">${signed(now - was)}${was >= .01 ? ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toLocaleString()}%)` : ""}</span> <span>${words || "since " + esc(day(p[0][0]))}${own ? ", Near Mint" : ""}</span>`;
   GRAPH.set(el, {title, pts, p, X, Y, head});
   graphTouch(el);
   graphRest(el);
@@ -2332,11 +2333,12 @@ function wish(c, id, fin) {
 }
 // in a card's close-up: the lists, lit when this version's on them
 function wishBox(c) {
-  if (!COL.data.wishes.length) return `<button class="btn wide" data-wish="first">${ICON.eye} Add to watchlist</button>`;
-  return `<div class="wishrow"><span>${ICON.eye} Watchlists</span><div class="chips small">${COL.data.wishes.map(l => {
+  if (!COL.data.wishes.length) return `<button class="btn" data-wish="first">${ICON.eye}<span>Add to watchlist</span></button>`;
+  const on = COL.data.wishes.filter(l => l.cards.some(x => x.key === c.key && finOf(c, x.fin) === sheetFin));
+  return `<button class="btn" data-wishes aria-expanded="${wishOpen}">${ICON.eye}<span>${on.length ? "On watchlist" : "Add to watchlist"}${on.length ? `<small>${on.length === 1 ? esc(on[0].name) : `${on.length} lists`}</small>` : ""}</span></button>${!wishOpen ? "" : `<div class="chips small">${COL.data.wishes.map(l => {
     const e = l.cards.find(x => x.key === c.key), on = e && finOf(c, e.fin) === sheetFin;
     return `<button class="chip opt ${on ? "on" : ""}" aria-pressed="${!!on}" data-wish="${esc(l.id)}">${esc(l.name)}${e && !on ? `<span class="n">has ${FIN[finOf(c, e.fin) || c.fin[0][0]][1]}</span>` : ""}</button>`;
-  }).join("")}<button class="chip" data-wish="+">+ Watchlist</button></div></div>`;
+  }).join("")}<button class="chip" data-wish="+">+ Watchlist</button></div>`}`;
 }
 // A list the owner asked for, put on their phone once (the one Card Counter's linked
 // on): every Illustration Rare and Special Illustration Rare of Black Bolt and White
@@ -2573,7 +2575,10 @@ document.addEventListener("change", async e => {
 /* ---- in a card's close-up */
 function ownBox(c) {
   const e = owned(c);
-  if (!e) return `<button class="btn primary wide" id="own-add">${ICON.plus} Add ${sheetGr ? `${esc(gradeName(sheetGr))} ` : sheetCond !== "NM" ? `${condName(sheetCond)} ` : ""}${c.fin?.length > 1 && !sheetGr ? `${verName(c).toLowerCase()} ` : ""}to collection${addTo() ? ` · ${esc(portfolio(addTo()).name)}` : ""}</button>`;
+  if (!e) {
+    const as = [sheetGr ? esc(gradeName(sheetGr)) : sheetCond !== "NM" ? sheetCond : "", c.fin?.length > 1 && !sheetGr ? esc(verName(c)) : "", addTo() ? esc(portfolio(addTo()).name) : ""].filter(Boolean).join(" · ");
+    return `<button class="btn primary" id="own-add">${ICON.plus}<span>Add to collection${as ? `<small>${as}</small>` : ""}</span></button>`;
+  }
   const many = e.copies.length > 1;
   const pick = (attr, i, all, on, none) => `<select ${attr}="${i}">${none ? `<option value="">${none}</option>` : ""}${all.map(g => `<option value="${g}" ${g === on ? "selected" : ""}>${g}</option>`).join("")}</select>`;
   const slab = (x, i) => `<div class="copyrow"><label class="paid"><span>Graded by</span>${pick("data-gr-co", i, Object.keys(GRADES), x.gr.co)}</label>
@@ -3428,6 +3433,10 @@ document.addEventListener("visibilitychange", () => {
 /* ================================================================ close-up */
 const sheet = $("#sheet");
 let sheetCard = null, sheetCond = "NM", sheetFin = "", sheetGr = null;
+let wishOpen = false;                        // its watchlists are showing
+// what's folded away on it stays the way you left it, on every card
+const foldBox = (id, title, inside) => `<details class="fold" data-fold="${id}" ${store.get("folds", {})[id] ? "open" : ""}><summary>${title}</summary>${inside}</details>`;
+sheet.addEventListener("toggle", e => { const id = e.target.dataset?.fold; if (id && e.target.isConnected) store.set("folds", {...store.get("folds", {}), [id]: e.target.open}); }, true);
 
 // fin: the version to show it as, gr: the grade on its label, and cond: the condition
 // picked there, from the Scan page
@@ -3473,6 +3482,7 @@ function syncSheet(id) {
   if (sheetCard === c) return;
   // the one your copies are in, if they're all the same
   const had = [...new Set((owned(c)?.copies || []).map(x => x.gr ? "NM" : x.cond))];
+  wishOpen = false;
   sheetCard = c; sheetCond = openCond && openCond !== "NM" ? openCond : had.length === 1 ? had[0] : "NM"; openCond = null; sheetFin = openFin == null ? startFin(c) : finOf(c, openFin); sheetGr = openGr; openFin = null; openGr = null;
   sheet.classList.remove("hidden");
   document.body.classList.add("locked");
@@ -3521,25 +3531,25 @@ function drawSheet(c) {
         ${c.ntl ? `<div class="note">Not tournament legal</div>` : ""}
         ${c.x ? `<div class="note">Only printed in ${esc(new Intl.ListFormat("en").format(c.x.l))}</div>` : s.jp ? `<div class="note">${c.only ? "Japanese. Never printed in English" : "Japanese"}</div>` : ""}
         <div id="price">${priceTop(c)}</div>
-        <div class="graph" id="cardgraph"></div>
         <div id="prices">${priceBox(c)}</div>
+        <div class="graph" id="cardgraph"></div>
+        <div class="acts"><div id="ownbox">${ownBox(c)}</div><div id="wishbox">${wishBox(c)}</div></div>
+        <div id="pics">${picsBox(c)}</div>
+        <div id="conds"><div class="note">Loading sales and prices by condition…</div></div>
+        <div id="photos">${photosBox(c)}</div>
+        <div class="folds">
+          ${foldBox("hist", "Sales history", `<div id="sales"></div><div id="ebaysales">${ebayBox(c)}</div>`)}
+          ${foldBox("about", "About this price", `<div id="about"></div>`)}
+        </div>
+        ${mons.length ? `<div class="monrow">${mons.map(m => `<a class="mon" href="#/mon/${m.n}"><img src="${sprite(m.n)}" alt="">${esc(m.name)}<span>${m.count}</span></a>`).join("")}</div>` : ""}
+        ${D.pictured.has(c.i) ? `<div class="note">Also in the picture</div><div class="monrow tight">${D.pictured.get(c.i).map(x => [D.mons.get(x.n), x.note]).filter(([m]) => m).map(([m, note]) =>
+          `<a class="mon" href="#/mon/${m.n}/cameos"><img src="${sprite(m.n)}" alt="">${esc(m.name)}${note ? `<span>${esc(note)}</span>` : ""}</a>`).join("")}</div>` : ""}
         <div class="links shops">
           <a class="btn" id="pc" href="${esc(pcUrl(c))}" target="_blank" rel="noopener">PriceCharting ↗</a>
           <a class="btn" id="ebay" href="${esc(ebayUrl(c))}" target="_blank" rel="noopener">eBay sold ↗</a>
           ${!c.x ? `<a class="btn" id="tcg" href="${esc(tcgUrl(c))}" target="_blank" rel="noopener">TCGplayer ↗</a>`
             : c.x.shop === "Cardmarket" && c.x.url ? `<a class="btn" href="${esc(c.x.url)}" target="_blank" rel="noopener">Cardmarket ↗</a>` : ""}
         </div>
-        ${c.x ? "" : `<div class="note">TCGplayer's prices only count sales on TCGplayer. PriceCharting's come from eBay sales.</div>`}
-        <div id="ownbox">${ownBox(c)}</div>
-        <div id="wishbox">${wishBox(c)}</div>
-        <div id="pics">${picsBox(c)}</div>
-        <div id="conds"><div class="note">Loading sales and prices by condition…</div></div>
-        <div id="photos">${photosBox(c)}</div>
-        <div id="ebaysales">${ebayBox(c)}</div>
-        <div id="sales"></div>
-        ${mons.length ? `<div class="monrow">${mons.map(m => `<a class="mon" href="#/mon/${m.n}"><img src="${sprite(m.n)}" alt="">${esc(m.name)}<span>${m.count}</span></a>`).join("")}</div>` : ""}
-        ${D.pictured.has(c.i) ? `<div class="note">Also in the picture</div><div class="monrow tight">${D.pictured.get(c.i).map(x => [D.mons.get(x.n), x.note]).filter(([m]) => m).map(([m, note]) =>
-          `<a class="mon" href="#/mon/${m.n}/cameos"><img src="${sprite(m.n)}" alt="">${esc(m.name)}${note ? `<span>${esc(note)}</span>` : ""}</a>`).join("")}</div>` : ""}
       </div>
     </div>`;
   drawCardGraph(c);
@@ -3569,10 +3579,7 @@ function priceTop(c) {
 }
 function priceBox(c) {
   const {p} = condPrice(c, sheetCond, undefined, sheetFin);
-  if (p == null) return `${askLine(c)}${ebayLine(c)}${sheetFin ? lastLine(c) : myPriceBox(c)}`;
-  return `${askLine(c, p)}${ebayLine(c)}${lastLine(c)}
-    ${condPicks("data-cond", sheetCond)}
-    ${c.k === 5 ? myPriceBox(c) : ""}`;
+  return `${ebayLine(c)}${p == null ? sheetFin ? "" : myPriceBox(c) : `${condPicks("data-cond", sheetCond)}${c.k === 5 ? myPriceBox(c) : ""}`}`;
 }
 function drawPrice(c) {
   $("#price").innerHTML = priceTop(c);
@@ -3586,18 +3593,9 @@ function askOf(c, cond = sheetCond, fin = sheetFin) {
   const a = d?.a?.[Object.keys(FIN).find(k => FIN[k][0] === kind)];
   return a?.[0] && /NM|LP/.test(cond) && !(d.l && noneFor(d, cond)) ? {p: a[0], near: true} : null;
 }
-// TCGplayer's own page has this one in big print, not the market price, so it's
-// what people at card shows tend to quote
-function askLine(c, market) {
-  const x = askOf(c);
-  if (!x || (c.k === 3 && !sheetFin)) return "";      // (its price is that already)
-  const off = market ? Math.round((x.p / market - 1) * 100) : 0;
-  const more = [x.near ? "Lightly Played or better" : "", x.n === 1 ? "only one listed" : "", x.ship ? `+ ${money(x.ship)} shipping` : "", off ? `${Math.abs(off).toLocaleString()}% ${off > 0 ? "over" : "under"} market` : ""].filter(Boolean).join(", ");
-  return `<div class="price ask"><b>${money(x.p)}</b><span class="muted">lowest listing on TCGplayer${more ? `<br>${more}` : ""}</span></div>`;
-}
 const myPriceBox = c => `<label class="paid myprice"><span>Your own price for it</span><span class="field">$<input id="myprice" inputmode="decimal" placeholder="0.00" value="${COL.data.prices[c.key]?.toFixed(2) || ""}"></span></label>`;
 function showConds(c, p) {
-  $("#sales").innerHTML = salesBox(c, p);
+  drawSales(c, p);
   $("#pics").innerHTML = picsBox(c);
   $("#photos").innerHTML = photosBox(c);
   if ($("#tcg")) $("#tcg").href = tcgUrl(c);
@@ -3628,7 +3626,7 @@ function drawPicked(c) {
   $("#pics").innerHTML = picsBox(c);
   $("#photos").innerHTML = photosBox(c);
   $("#ebaysales").innerHTML = ebayBox(c);
-  if (COND.of.has(c.id)) { $("#sales").innerHTML = salesBox(c, COND.of.get(c.id)); $("#conds").innerHTML = condTable(c, COND.of.get(c.id)); }
+  if (COND.of.has(c.id)) { drawSales(c, COND.of.get(c.id)); $("#conds").innerHTML = condTable(c, COND.of.get(c.id)); }
   drawCardGraph(c);
   if ($("#tcg")) $("#tcg").href = tcgUrl(c);
   $("#ebay").href = ebayUrl(c);
@@ -3641,12 +3639,18 @@ async function drawCardGraph(c) {
   if (sheetCard !== c || sheetFin !== fin || el !== $("#cardgraph")) return;
   drawGraph(el, "Market price, Near Mint", past && !past.flat ? past.pts : []);
 }
+// the day a table has room for: the year only when it isn't the past one
+const dayShort = d => Date.now() - Date.parse(d) < 330 * 864e5 ? new Date(d + "T12:00:00").toLocaleDateString("en-US", {month: "short", day: "numeric"}) : day(d);
 const kindName = k => Object.values(FIN).find(([n]) => n === k)?.[1] || k;
 const weekOf = (p, ago) => new Date(Date.parse(p.w + "T12:00:00") - ago * 7 * 864e5).toISOString().slice(0, 10);
 const span = (a, b) => a === b ? money(a) : `${money(a)}–${money(b)}`;
 // what sold, when and for how much, and what's for sale: for the version and
 // condition picked (catalog.py's CONDITION PRICES says what's in p)
-function salesBox(c, p) {
+function drawSales(c, p) {
+  $("#sales").innerHTML = p?.s ? soldBox(c, p, sheetKind(c)) : "";
+  $("#about").innerHTML = aboutBox(c, p);
+}
+function aboutBox(c, p) {
   if (!p?.s) return "";                      // not looked up yet
   const kind = sheetKind(c), name = CONDS.find(([k]) => k === sheetCond)[1], r = p.v?.[kind]?.[sheetCond];
   // (the latest sales can be a day or two ahead of the year's figures)
@@ -3654,18 +3658,18 @@ function salesBox(c, p) {
   const many = l => l.reduce((t, x) => t + x[5], 0), sold30 = Math.max(r?.[1] || 0, many(mine.filter(x => x[0] >= month)));
   const stat = (k, v, s) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
   const out = [], year = Math.max(r?.[2] || 0, sold30);
-  out.push(stat("Copies sold", `${year.toLocaleString()} <small>in a year</small>`, `${sold30.toLocaleString()} in the last 30 days`));
-  if (r?.length > 3) out.push(stat("Sold for, past year", span(Math.min(r[6], ...mine.map(x => x[3])), Math.max(r[7], ...mine.map(x => x[3]))), "Lowest and highest sale"));
+  out.push(stat("Sold in 30 days", sold30.toLocaleString(), `${name}, on TCGplayer`));
+  if (r?.length > 3) out.push(stat("Low and high, 1 year", span(Math.min(r[6], ...mine.map(x => x[3])), Math.max(r[7], ...mine.map(x => x[3]))), "What copies sold for"));
   const l = p.l?.[kind]?.[sheetCond], letter = Object.keys(FIN).find(k => FIN[k][0] === kind), a = p.a?.[letter];
   // (it's for every condition, so it can be under the only one there is in this one)
   if (a?.[1] && !(l && l[0] > a[1])) out.push(stat("Middle asking price", money(a[1]), "Half are listed for less"));
   if (p.n && !(c.fin?.length > 1)) out.push(stat("For sale now", p.n.toLocaleString(), "In every condition"));
   const price = r?.[0], notes = [], shown = condPrice(c, sheetCond, undefined, sheetFin).p;
-  if (price && shown && Math.max(price / shown, shown / price) > 1.5) notes.push(`TCGplayer's prices disagree: ${money(shown)} for the card overall, ${money(price)} for ${name} copies alone.`);
   const made = madeBox(p, kind, name, shown);
   if (price != null && year < 6 && !made) notes.push(year ? `Only ${year} ${name} ${year === 1 ? "copy" : "copies"} sold in the past year, so the market price is a rough guess.`
     : `No ${name} copies sold in the past year, so the market price is from older sales.`);
-  return `${soldBox(c, p, kind)}<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${made}`;
+  notes.push("TCGplayer's prices only count sales on TCGplayer. PriceCharting's come from eBay sales.");
+  return `<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${made}`;
 }
 // where the market price comes from: the sales it's the average of (catalog.py's
 // CONDITION PRICES, "m"). Nothing for a card looked up before those were kept
@@ -3718,18 +3722,8 @@ function ago(d) {
   const n = Math.max(0, Math.round((new Date().setHours(12, 0, 0, 0) - new Date(d + "T12:00:00")) / 864e5));
   return n < 1 ? "today" : n < 2 ? "yesterday" : n < 60 ? `${n} days ago` : `${Math.round(n / 30.4)} months ago`;
 }
-// right under the price: when one last sold, and when one like the one picked did
-function lastLine(c) {
-  const p = COND.of.get(c.id), kind = sheetKind(c);
-  if (!p?.s || !kind) return "";
-  const all = soldOf(p, kind).filter(x => !x.slab), it = all.find(x => x.code === sheetCond), any = all[0];
-  const say = (what, x) => `<div>${what} <b>${x.week ? "the week of " : ""}${esc(day(x.d))}</b>, ${ago(x.d)}: <b>${span(x.a, x.b)}</b>${what === "Last sold on TCGplayer" ? `, ${x.code}` : ""}</div>`;
-  if (!any) return `<div class="lastsold">None sold on TCGplayer in the past year</div>`;
-  const name = CONDS.find(([k]) => k === sheetCond)[1];
-  return `<div class="lastsold">${say("Last sold on TCGplayer", any)}${it === any ? "" : it ? say(`Last ${name}`, it) : `<div>No ${name} sales in the past year</div>`}</div>`;
-}
 function soldBox(c, p, kind) {
-  const all = soldOf(p, kind), many = c.fin?.length > 1, SHOWN = 6;
+  const all = soldOf(p, kind), many = c.fin?.length > 1, SHOWN = 10;
   if (!all.length) return "";
   const row = x => `<tr class="${x.code === sheetCond ? "on" : ""}"><td>${x.week ? "Week of " : ""}${esc(day(x.d))}<span class="s">${ago(x.d)}</span></td><td>${x.code}${x.n > 1 ? ` × ${x.n}` : ""}${x.slab ? `<span class="s">${esc(x.slab)}</span>` : ""}</td><td><b>${span(x.a, x.b)}</b>${x.ship ? `<span class="s">+ ${money(x.ship)} shipping</span>` : ""}</td>
     <td>${x.ph ? `<button class="shot" data-shots="${esc(x.ph[6])}" aria-label="Photos of this one"><img src="${shot(x.ph[9][0], 120)}" alt="" loading="lazy"></button>` : ""}</td></tr>`;
@@ -3808,17 +3802,17 @@ function soldTile(code, x) {
     : `<div><span class="none">No pic</span><b>${code}</b></div>`;
 }
 function photosBox(c) {
-  const p = COND.of.get(c.id), kind = sheetKind(c), SHOWN = 6;
+  const p = COND.of.get(c.id), kind = sheetKind(c), SHOWN = 3;
   const what = verName(c) && c.fin.length > 1 ? `, ${esc(verName(c).toLowerCase())}` : "", name = CONDS.find(([k]) => k === sheetCond)[1];
   OFFERS = offersOf(c);
-  const rows = OFFERS.map(offerRow), here = OFFERS.some(x => x.code.split("/").includes(sheetCond)), ebay = OFFERS.some(x => x.site === "eBay"), tcg = OFFERS.some(x => x.site === "TCGplayer");
+  const rows = OFFERS.map(offerRow), here = Math.min(SHOWN, OFFERS.filter(x => x.code.split("/").includes(sheetCond)).length), ebay = OFFERS.some(x => x.site === "eBay"), tcg = OFFERS.some(x => x.site === "TCGplayer");
   const more = `More on <a href="${esc(ebayLive(c))}" target="_blank" rel="noopener">eBay ↗</a>${c.x ? "" : ` or <a href="${esc(tcgUrl(c))}" target="_blank" rel="noopener">TCGplayer ↗</a>`}`;
   const as = [ebay ? `eBay as of ${esc(priceAt(LIVE.at[c.set.slug]))}` : "", tcg ? `TCGplayer as of ${esc(day(p.at))}` : ""].filter(Boolean).join(", ");
   const paid = p?.s ? soldOf(p, kind).filter(x => x.code === sheetCond && !x.slab).map(x => x.b) : [], top = p?.v?.[kind]?.[sheetCond]?.[7], most = top && Math.max(top, ...paid), least = OFFERS.filter(x => x.code === sheetCond && !x.auction)[0];
   const dear = most && least?.p > most ? ` Nobody paid that much for a ${name} one on TCGplayer in the past year: the most was ${money(most)}.` : "";
-  const shown = rows.length ? `<h3 class="sech">For sale now${what}</h3><div class="note why">${here ? `${name} ones first, then by price.` : `No ${name} ones here, so these are the other conditions.`}${dear}</div>
-    <div class="offers">${rows.slice(0, SHOWN).join("")}</div>${rows.length > SHOWN ? `<details class="older"><summary>${rows.length - SHOWN} more</summary><div class="offers">${rows.slice(SHOWN).join("")}</div></details>` : ""}
-    <div class="note">${as}. The condition is what the seller says. ${more}.</div>` : "";
+  const shown = rows.length ? `<h3 class="sech">For sale now${what}</h3>${here ? dear && `<div class="note why">${dear.trim()}</div>` : `<div class="note why">No ${name} ones here.</div>`}
+    ${here ? `<div class="offers">${rows.slice(0, here).join("")}</div>` : ""}${rows.length > here ? `<details class="older"><summary>${rows.length - here} more, any condition</summary><div class="offers">${rows.slice(here).join("")}</div></details>` : ""}
+    <div class="note">${as}. ${more}.</div>` : "";
   return shown || (p || c.x ? `<div class="note">No listings of this one here yet. ${more}.</div>` : "");
 }
 function openOffer(x) {
@@ -3924,27 +3918,34 @@ function ebayBox(c) {
 function condTable(c, p) {
   if (p == null) return `<div class="note">Couldn't load prices by condition. Check your connection.</div>`;
   const v = p.v || {}, main_ = mainPrinting(c, v), one = c.fin?.length > 1;
-  const kinds = one ? [sheetKind(c)].filter(k => v[k]) : Object.keys(v).sort((a, b) => (b === main_) - (a === main_) || /reverse/i.test(a) - /reverse/i.test(b) || a.localeCompare(b));
+  const has = Object.keys(Object.keys(v).length ? v : p.l || {});
+  const kinds = one ? [sheetKind(c)].filter(k => v[k] || p.l?.[k]) : has.sort((a, b) => (b === main_) - (a === main_) || /reverse/i.test(a) - /reverse/i.test(b) || a.localeCompare(b));
   if (!kinds.length && c.p == null) return "";
   // every condition gets a price: TCGplayer's, or one worked out from the
   // nearest condition that has one
-  const cols = kinds.length ? kinds : [null], guessed = cols.some(x => CONDS.some(([k]) => !x || !v[x][k]));
+  const cols = kinds.length ? kinds : [null], guessed = cols.some(x => CONDS.some(([k]) => !v[x]?.[k]));
   const table = x => {
     const last = p.s && x ? lastOfEach(c, p, x) : {}, sales = !!p.s && !!x;
-    const row = ([k, name]) => {
-      const q = x && v[x][k], s = last[k], {p: price} = one ? condPrice(c, k, undefined, sheetFin) : condPrice(!x || x === main_ ? c : {...c, p: null}, k, x ? v[x] : null);
-      return `<tr class="${k === sheetCond ? "on" : ""}"><td title="${name}">${k}</td>${sales ? s ? `<td><b>${span(s.a, s.b)}</b><span class="s">${s.week ? "Week of " : ""}${esc(day(s.d))}</span></td>` : `<td class="none">—</td>` : ""}
+    // (what the cheapest of any version is, for a card nobody asked about by condition, goes with the one it's shown as)
+    const asks = CONDS.map(([k]) => { const l = p.l?.[x]?.[k]; return l ? {p: l[0], ship: l[1]} : x && x === sheetKind(c) ? askOf(c, k) : null; }), listed = asks.some(Boolean);
+    const row = ([k, name], i) => {
+      const q = v[x]?.[k], s = last[k], a = asks[i], {p: price} = one ? condPrice(c, k, undefined, sheetFin) : condPrice(!x || x === main_ ? c : {...c, p: null}, k, x ? v[x] : null);
+      return `<tr class="${k === sheetCond ? "on" : ""}" data-cond="${k}"><td title="${name}">${k}</td>${sales ? s ? `<td><b>${span(s.a, s.b)}</b><span class="s">${s.week ? "Week of " : ""}${esc(dayShort(s.d))}</span></td>` : `<td class="none">—</td>` : ""}
+        ${!listed ? "" : a ? `<td>${money(a.p)}${a.near ? `<span class="s">NM or LP</span>` : a.ship ? `<span class="s">+ ${money(a.ship)} ship</span>` : ""}</td>` : `<td class="none">—</td>`}
         ${q ? `<td>${money(q[0])}</td>` : price != null ? `<td class="est">~${money(price)}</td>` : `<td class="none">—</td>`}${x ? `<td>${Math.max(q?.[p.s ? 2 : 1] || 0, s ? s.n || 1 : 0).toLocaleString()}</td>` : ""}</tr>`;
     };
-    return `<table class="conds prices"><thead><tr><th>${!one && kinds.length > 1 ? esc(x) : "Condition"}</th>${sales ? "<th>Last sold</th>" : ""}<th>Market</th>${x ? `<th>Sold, ${p.s ? "1 year" : "30 days"}</th>` : ""}</tr></thead><tbody>${CONDS.map(row).join("")}</tbody></table>`;
+    return `<table class="conds prices"><thead><tr><th>${!one && kinds.length > 1 ? esc(x) : ""}</th>${sales ? "<th>Last sold</th>" : ""}${listed ? "<th>Cheapest</th>" : ""}<th>Market</th>${x ? `<th>${p.s ? "Sold/yr" : "Sold/mo"}</th>` : ""}</tr></thead><tbody>${CONDS.map(row).join("")}</tbody></table>`;
   };
+  // (the big price is TCGplayer's for the card overall)
+  const own = one ? v[sheetKind(c)]?.[sheetCond]?.[0] : v[main_]?.[sheetCond]?.[0], shown = condPrice(c, sheetCond, undefined, sheetFin).p;
+  const apart = p.s && own && shown && Math.max(own / shown, shown / own) > 1.5 ? `<div class="note">TCGplayer's prices disagree: ${money(shown)} for the card overall, ${money(own)} for ${condName(sheetCond)} copies alone.</div>` : "";
   const when = c.x ? `TCGplayer doesn't sell this one.${c.k === 4 ? ` Its price is ${c.x.shop === "eBay" ? "from eBay" : "from Cardmarket, in euros turned into dollars"}, and doesn't change daily.` : ""}`
     : !kinds.length ? "TCGplayer has no sales of it by condition."
     : p.s ? `TCGplayer, as of ${esc(day(p.at))}.` : p.last != null
     ? `No sales in the last 30 days, so these are TCGplayer's prices from ${p.last ? `when it last sold, the week of ${esc(day(p.last))}` : "before this year"}.`
     : `TCGplayer market price by condition and copies sold in the last 30 days, as of ${esc(day(p.at))}.`;
   return `<h3 class="sech">Prices by condition${one ? `, ${esc(verName(c).toLowerCase())}` : ""}</h3>${cols.map(table).join("")}
-    <div class="note">${when}${guessed ? " ~ is an estimate from the conditions that have a price." : ""}</div>`;
+    <div class="note">${when}${guessed ? " ~ is an estimate from the conditions that have a price." : ""}</div>${apart}`;
 }
 sheet.addEventListener("click", e => {
   // what's being typed is kept first: a tap on a button doesn't end that on an iPhone
@@ -3962,7 +3963,8 @@ sheet.addEventListener("click", e => {
   const ver = e.target.closest("[data-fin]");
   if (ver) return pickFin(c, ver.dataset.fin);
   if (e.target.closest("[data-sales]")) return loadEbay(c, true);
-  if (e.target.closest("[data-photos]")) return $("#photos").scrollIntoView({behavior: "smooth", block: "start"});
+  if (e.target.closest("[data-wishes]")) { wishOpen = !wishOpen; return $("#wishbox").innerHTML = wishBox(c); }
+  if (e.target.closest("[data-photos]")) { for (const x of $("#photos").querySelectorAll("details")) x.open = true; return $("#photos").scrollIntoView({behavior: "smooth", block: "start"}); }
   const say = e.target.closest("[data-say]");
   if (say) return searchFor(say.dataset.say + " ");
   if (e.target.closest("#own-add, #own-slab")) return addCard(c, sheetCond, sheetFin, sheetGr);
