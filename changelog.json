@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.39.1",
+      "date": "2026-12-26",
+      "title": "Sold photos are back on top",
+      "notes": [
+        "Photos of recently sold cards, the ones Settings downloads, are above what's for sale again, under Recently sold with photos.",
+        "When none of a version sold with photos lately, the card's TCGplayer sales say so.",
+        "A reverse holo that was sold as the regular card by mistake, going by its title, shows with the reverse holos.",
+        "Reverse holos and 1st Editions get their own sold photos, where a run of regular ones could hide them before. Those come in over the next few days, as each card is looked up again."
+      ]
+    },
+    {
       "version": "2.39.0",
       "date": "2026-12-26",
       "title": "What's for sale, with the condition on every one",

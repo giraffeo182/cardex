@@ -3491,7 +3491,7 @@ function soldBox(c, p, kind) {
   return `<h3 class="sech">Sold on TCGplayer${many ? `, ${esc(kindName(kind).toLowerCase())}` : ""}</h3>
     <table class="conds sold">${head}<tbody>${all.slice(0, SHOWN).map(row).join("")}</tbody></table>
     ${all.length > SHOWN ? `<details class="older"><summary>${all.length - SHOWN} older</summary><table class="conds sold"><tbody>${all.slice(SHOWN).map(row).join("")}</tbody></table></details>` : ""}
-    <div class="note">On TCGplayer as of ${esc(day(p.at))}, every condition.${all.some(x => x.week) ? " It only gives the week for older ones." : ""}</div>`;
+    <div class="note">On TCGplayer as of ${esc(day(p.at))}, every condition.${p.ph && !soldShots(c).length ? ` None of ${many ? `the ${esc(kindName(kind).toLowerCase())} ones` : "these"} sold with photos lately.` : ""}${all.some(x => x.week) ? " It only gives the week for older ones." : ""}</div>`;
 }
 // TCGplayer's sellers' photos, this many dots high (pics.js)
 const shot = Sold.url;
@@ -3536,8 +3536,14 @@ function offerRow(x, i) {
     <a href="${esc(x.href)}" target="_blank" rel="noopener"><span class="cnd"><b class="${on ? "on" : ""}">${esc(x.code || "?")}</b>${esc(codeName(x.code))}</span>
       <span class="cost"><b>${money(x.p)}</b> ${x.auction ? "auction, so far" : shipText(x)}</span><span class="what">${esc(x.title)}</span><span class="site">${x.site} ↗</span></a></div>`;
 }
+// the ones of the version picked that sold with photos. A reverse holo put up as the
+// regular one, going by its title, is with the reverse holos
+function soldShots(c) {
+  const kind = sheetKind(c), R = FIN.R[0], has = c.fin?.some(([k]) => k === "R");
+  return (COND.of.get(c.id)?.ph || []).filter(x => x[9].length && (has && /\brev(erse)?\b/i.test(x[7]) ? R : x[1]) === kind);
+}
 function photosBox(c) {
-  const p = COND.of.get(c.id), kind = sheetKind(c), sold = (p?.ph || []).filter(x => x[1] === kind && x[9].length), SHOWN = 6;
+  const p = COND.of.get(c.id), kind = sheetKind(c), sold = soldShots(c), SHOWN = 6;
   const what = verName(c) && c.fin.length > 1 ? `, ${esc(verName(c).toLowerCase())}` : "", name = CONDS.find(([k]) => k === sheetCond)[1];
   OFFERS = offersOf(c);
   const rows = OFFERS.map(offerRow), here = OFFERS.some(x => x.code.split("/").includes(sheetCond)), ebay = OFFERS.some(x => x.site === "eBay"), tcg = OFFERS.some(x => x.site === "TCGplayer");
@@ -3548,9 +3554,9 @@ function photosBox(c) {
   const shown = rows.length ? `<h3 class="sech">For sale now${what}</h3><div class="note why">${here ? `${name} ones first, then by price.` : `No ${name} ones here, so these are the other conditions.`}${dear}</div>
     <div class="offers">${rows.slice(0, SHOWN).join("")}</div>${rows.length > SHOWN ? `<details class="older"><summary>${rows.length - SHOWN} more</summary><div class="offers">${rows.slice(SHOWN).join("")}</div></details>` : ""}
     <div class="note">${as}. The condition is what the seller says. ${more}.</div>` : "";
-  const gone = sold.length ? `<h3 class="sech">Sold on TCGplayer with photos${what}</h3><div class="note why">The condition is what the seller called it.</div><div class="shots">${sold.map(x =>
+  const gone = sold.length ? `<h3 class="sech">Recently sold with photos${what}</h3><div class="note why">On TCGplayer. The condition is what the seller called it. Tap one to look closer.</div><div class="shots">${sold.map(x =>
     `<button data-shots="${esc(x[6])}"><img src="${shot(x[9][0], 300)}" alt="" loading="lazy">${x[9].length > 1 ? `<i>${x[9].length}</i>` : ""}<b>${money(x[3])}</b><span>${x[2]}${slabIn(x) ? ` · ${esc(slabIn(x))}` : ""}</span><span>${esc(day(x[0]))}</span><em>${esc(x[7])}</em></button>`).join("")}</div>` : "";
-  return shown + gone || (p || c.x ? `<div class="note">No listings of this one here yet. ${more}.</div>` : "");
+  return gone + shown || (p || c.x ? `<div class="note">No listings of this one here yet. ${more}.</div>` : "");
 }
 function openOffer(x) {
   if (x) openViewer("Photos of one for sale", x.photos, `<b>${money(x.p)}</b> ${x.auction ? "auction, so far" : shipText(x)} · <b>${esc(codeName(x.code))}</b><div>${esc(x.title)}</div>
