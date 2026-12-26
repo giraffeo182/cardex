@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.47.0",
+      "date": "2026-12-26",
+      "title": "Less text around your total",
+      "notes": [
+        "On your collection, portfolios and watchlists, the line under the total is gone. The line over the cards says how many there are, and how many are different, instead of the total again.",
+        "Under every graph, Now has the date of the latest prices next to it."
+      ]
+    },
+    {
       "version": "2.46.0",
       "date": "2026-12-26",
       "title": "The change is next to the total",

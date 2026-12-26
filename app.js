@@ -1117,13 +1117,14 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     }
     if (idle) list = [];
     CUR.shown = list;
-    // on the Collection page, every copy you have
+    // on the Collection page, every copy you have. (There and on a watchlist the total is at the top)
+    const mineOnly = kind === "col" || kind === "wish";
     const n = kind === "col" ? list.reduce((t, c) => t + copiesHere(c).length, 0) : list.length;
     const total = list.reduce((t, c) => t + (kind === "col" ? value.get(c) : cost(c) || 0), 0);
     const read = found && list.length ? [...found.fixed.map(([typed, w]) => `Showing <b>${esc(w)}</b> for “${esc(typed)}”.`),
       ...(found.without ? [`None are “${esc(found.without)}” too, so these are without it.`] : []), ...(hid ? [hid] : [])] : [];
     if (move && !idle) $("#count").innerHTML = !past ? "" : `<b>${plural(n, "card")}</b> ${move[0] === "g" ? "up" : "down"} since ${esc(day(past))}${unknown ? `<div class="read">${unknown.toLocaleString()} without a price to compare ${unknown === 1 ? "isn't" : "aren't"} counted.</div>` : ""}${quiet && !OPT.rare ? `<div class="read">${quiet.toLocaleString()} that hardly ${quiet === 1 ? "sells is" : "sell are"} hidden, as one odd sale moves the price a lot. <button class="link" data-rare>Show ${quiet === 1 ? "it" : "them"}</button></div>` : ""}${read.map(t => `<div class="read">${t}</div>`).join("")}`;
-    else $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · <span id="ctotal" data-v="${money(total)}">${money(total)} total</span>${read.map(t => `<div class="read">${t}</div>`).join("")}` : "";
+    else $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b>${mineOnly ? n !== list.length ? ` · ${list.length.toLocaleString()} different` : "" : ` · <span id="ctotal" data-v="${money(total)}">${money(total)} total</span>`}${read.map(t => `<div class="read">${t}</div>`).join("")}` : "";
     $("[data-fdone]").textContent = idle ? "Done" : `Show ${plural(n, "card")}`;
     progressLine();
     $("#grid").innerHTML = "";
@@ -1893,7 +1894,7 @@ function drawGraph(el, title, pts) {
     <div class="gplot" role="img" aria-label="${esc(title)}: ${usd(was)} on ${esc(day(p[0][0]))}, ${usd(now)} now">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0,100 L${path} L100,100 Z"/><path class="line" d="M${path}"/></svg>
       <span class="gy" style="top:${Y(hi)}%">${usd(hi)}</span>${hi > lo ? `<span class="gy low" style="top:${Y(lo)}%">${usd(lo)}</span>` : ""}<i class="gx hidden"></i><b class="gdot hidden"></b></div>
-    <div class="gdays"><span>${esc(day(p[0][0]))}</span><span>Now</span></div>
+    <div class="gdays"><span>${esc(day(p[0][0]))}</span><span>Now - ${esc(day(pts[pts.length - 1][0]))}</span></div>
     ${spans.length > 1 ? `<div class="gspans" role="group" aria-label="How far back">${spans.map(([k]) => `<button class="${k === key ? "on" : ""}" data-span="${k}">${k}</button>`).join("")}</div>` : ""}`;
   const head = beside ? changeSince(was, now, p[0][0]) : `<b>${money(now)}</b> <span class="${way}">${signed(now - was)}${was >= .01 ? ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toLocaleString()}%)` : ""}</span> <span>${words || "since " + esc(day(p[0][0]))}</span>`;
   GRAPH.set(el, {title, pts, p, X, Y, head});
@@ -2082,8 +2083,7 @@ function viewCol() {
   const none = linked ? `<div class="empty">Nothing in Card Counter right now.<br>Cards you add there show up here.</div>${tools}` : here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
     : `<div class="empty">Nothing in your collection yet.<br>Tap the <b>+</b> on any card, or scan one with the camera.</div>${backupPanel()}`;
   const hero = colBar(here?.id) + `<div id="ccwarn"></div>` + (!mine.length ? none : `
-    <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}<div class="tchange" id="tchange"></div></div>
-      <div class="sub">${plural(copies, "card")}${copies !== mine.length ? ` · ${mine.length.toLocaleString()} different` : ""} · prices ${esc(day(D.raw.prices))}</div></div>
+    <div class="total"><div class="k">${here ? esc(here.name) : "Collection value"}</div><div class="v">${money(value)}<div class="tchange" id="tchange"></div></div></div>
     <div class="graph" id="colline"></div>`);
   // under the cards, so there's nothing between the graph and them
   const tail = !mine.length ? "" : `<h2 class="sec">Sets</h2><div class="slist">${sets.slice(0, 4).map(setRow).join("")}
@@ -2258,8 +2258,7 @@ function viewWish(id) {
   setTitle(l.name, `Watchlist · ${plural(here.length, "card")}`);
   const tools = `<div class="links pftools">${have.length ? `<button class="btn" data-wish-got>Take off the ${have.length === 1 ? "one" : have.length.toLocaleString()} you have</button>` : ""}<button class="btn" data-wish-rename>Rename</button><button class="btn" data-wish-delete>Delete watchlist</button></div>`;
   const hero = colBar(null, id) + (!here.length ? `<div class="empty">Nothing on ${esc(l.name)} yet.<br>Open any card and tap <b>${esc(l.name)}</b> under Watchlists.</div>${tools}` : `
-    <div class="total"><div class="k">${esc(l.name)}</div><div class="v">${money(cost)}<div class="tchange" id="tchange"></div></div>
-      <div class="sub">${here.length === 1 ? "What it's worth" : `What all ${here.length.toLocaleString()} are worth`}, Near Mint · prices ${esc(day(D.raw.prices))}</div></div>
+    <div class="total"><div class="k">${esc(l.name)}</div><div class="v">${money(cost)}<div class="tchange" id="tchange"></div></div></div>
     <div class="graph" id="wishgraph"></div>`);
   const tail = !here.length ? "" : `${all.length > here.length ? `<div class="note pad">${plural(all.length - here.length, "card")} on it ${all.length - here.length === 1 ? "isn't" : "aren't"} in the catalog any more.</div>` : ""}${tools}`;
   cardList({hero, tail, base: here.map(x => x.c), kind: "wish", wish: of, arrange: {id, sort: id === "bbwf" ? "dex" : null, from: `off ${l.name}`, order: () => l.order || null,
