@@ -348,6 +348,21 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .vers span { font-size: 12.5px; color: var(--muted); }
 .vers button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .vers button.on span { color: inherit; }
+.offers { margin-top: 10px; display: grid; gap: 8px; }
+.older .offers { margin-top: 0; }
+.offer { display: flex; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.offer .pic { position: relative; flex: 0 0 84px; min-height: 112px; padding: 0; border: 0; background: var(--panel2); }
+.offer .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.offer .pic i { position: absolute; right: 5px; bottom: 5px; padding: 0 6px; border-radius: 8px; background: rgba(0,0,0,.65); color: #fff; font-size: 11.5px; font-style: normal; }
+.offer .pic.none { display: grid; place-items: center; font-size: 11.5px; color: var(--muted); }
+.offer a { flex: 1; min-width: 0; display: grid; gap: 4px; align-content: center; padding: 9px 12px; }
+.offer .cnd { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.offer .cnd b { flex: none; padding: 2px 8px; border-radius: 7px; background: var(--panel2); font-size: 13.5px; font-weight: 800; }
+.offer .cnd b.on { background: var(--accent); color: var(--accent-ink); }
+.offer .cost { font-size: 13px; color: var(--muted); }
+.offer .cost b { font-size: 17px; color: var(--text); }
+.offer .what { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.offer .site { font-size: 12.5px; color: var(--muted); }
 .links.shops { margin-top: 14px; }
 .links.shops .btn { flex: 1; padding: 0 6px; font-size: 13px; white-space: nowrap; }
 #photos { scroll-margin-top: calc(var(--top) + 118px); }

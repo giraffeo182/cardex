@@ -2,6 +2,18 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.39.0",
+      "date": "2026-12-26",
+      "title": "What's for sale, with the condition on every one",
+      "notes": [
+        "The row of real photos is now a list of what's for sale. Each one says its condition, price, shipping and which site it's on, without opening the photos. Tap the photo to look closer, or the rest to go to the listing.",
+        "New: TCGplayer's listings are in the list too, with the seller's photos when there are any. One without photos is the cheapest in its condition. This is for cards over $5, in every set.",
+        "The condition you picked comes first, then the others by price. MP and HP together means the seller said both.",
+        "Fixed: for a reverse holo worth more than the regular card, most of TCGplayer's listings were missed. The stamped Grovyle showed one for sale at $250, when there were eight, from $89.99. Other cards like it are corrected as their prices are next looked up.",
+        "What TCGplayer sellers are asking is gone, since the list shows that now."
+      ]
+    },
+    {
       "version": "2.38.0",
       "date": "2026-12-26",
       "title": "One version of a card at a time, real photos and eBay sales",

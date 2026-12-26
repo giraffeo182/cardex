@@ -3358,9 +3358,9 @@ function showConds(c, p) {
 }
 // the page there, for the version and condition picked: without them its prices
 // are for every kind of copy together
-function tcgUrl(c) {
+function tcgUrl(c, cond = sheetCond) {
   const kind = sheetKind(c), q = new URLSearchParams({Language: c.set.jp ? "Japanese" : "English"});
-  if (kind) { q.set("Printing", kind); q.set("Condition", CONDS.find(([k]) => k === sheetCond)[1]); }
+  if (kind) { q.set("Printing", kind); q.set("Condition", CONDS.find(([k]) => k === cond)[1]); }
   return `https://www.tcgplayer.com/product/${c.id}?${q}`;
 }
 const kindOf = (c, fin) => finOf(c, fin) ? FIN[fin][0] : mainPrinting(c, CV.get(c.id)) || (c.fin ? FIN[c.fin[0][0]][0] : null);
@@ -3419,7 +3419,7 @@ function salesBox(c, p) {
   const made = madeBox(p, kind, name, shown);
   if (price != null && year < 6 && !made) notes.push(year ? `Only ${year} ${name} ${year === 1 ? "copy" : "copies"} sold in the past year, so the market price is a rough guess.`
     : `No ${name} copies sold in the past year, so the market price is from older sales.`);
-  return `${soldBox(c, p, kind)}<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${made}${asksBox(p, kind, name)}`;
+  return `${soldBox(c, p, kind)}<div class="stats inpage">${out.join("")}</div>${notes.map(n => `<div class="note">${n}</div>`).join("")}${made}`;
 }
 // where the market price comes from: the sales it's the average of (catalog.py's
 // CONDITION PRICES, "m"). Nothing for a card looked up before those were kept
@@ -3439,19 +3439,9 @@ function madeBox(p, kind, name, shown) {
   return `<h3 class="sech">Where ${money(price)} comes from</h3><div class="note why">${why}${old} What sellers are asking doesn't count.</div>
     <table class="conds weeks"><thead><tr><th>Week of</th><th>Sold</th><th>${name}</th>${used ? "<th>Counted</th>" : ""}</tr></thead><tbody>${rows}</tbody></table>${used ? `<div class="note">TCGplayer only says it goes by recent sales. Cardex worked out which ones add up to it.</div>` : ""}`;
 }
-// the runs look at a card's 50 cheapest listings, and its Near Mint ones: whether
-// none in the condition picked means there are none
-const noneFor = (p, cond = sheetCond) => p.n <= 50 || cond === "NM";
-// what sellers are asking for this version, in each condition
-function asksBox(p, kind, name) {
-  const at = p.l?.[kind], l = at?.[sheetCond], most = p.v?.[kind]?.[sheetCond]?.[7];
-  if (!at) return "";
-  const rows = CONDS.filter(([k]) => at[k]).map(([k, n]) => `<tr class="${k === sheetCond ? "on" : ""}"><td>${n}</td><td>${at[k][2]?.toLocaleString() ?? ""}</td><td><b>${money(at[k][0])}</b><span class="s">${at[k][1] ? `+ ${money(at[k][1])} shipping` : "free shipping"}</span></td></tr>`).join("");
-  const why = !l ? noneFor(p) ? `No ${name} ones are for sale.` : `There's no ${name} one in the 50 cheapest listings of this card.` : `${l[2] === 1 ? `Only one ${name} copy is for sale, at` : `The cheapest ${name} one is`} ${money(l[0])}.${most && l[0] > most ? ` Nobody paid that much on TCGplayer in the past year: the most was ${money(most)}.` : ""}`;
-  return `<h3 class="sech">What TCGplayer sellers are asking</h3><div class="note why">${why}</div>
-    <table class="conds"><thead><tr><th>Condition</th><th>${CONDS.some(([k]) => at[k]?.[2]) ? "For sale" : ""}</th><th>Cheapest</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="note">On TCGplayer as of ${esc(day(p.at))}.</div>`;
-}
+// whether none in the condition picked among what the runs looked at means there are none
+// (they see a card's 50 cheapest listings, its Near Mint ones, and all of the versions in lk)
+const noneFor = (p, cond = sheetCond) => p.n <= 50 || cond === "NM" || !!p.lk?.includes(sheetKind(sheetCard));
 /* ---- the sales of one version, and photos of them */
 // the last few of them that TCGplayer gives the day of, and any sold with photos
 function exactly(p, kind) {
@@ -3507,8 +3497,9 @@ function soldBox(c, p, kind) {
 const shot = Sold.url;
 // the grade, when the seller says it's a slab: those are sold as Near Mint too
 const slabIn = x => /\b(PSA|CGC|BGS|SGC|TAG|ACE)\s*(?:grade\s*)?(10|[1-9](?:\.5)?)\b/i.exec(`${x[7]} ${x[8]}`)?.slice(1).join(" ").toUpperCase() || (/\bgraded?\s*(10|[1-9](?:\.5)?)\b/i.exec(`${x[7]} ${x[8]}`) ? "Graded" : "");
+/* ---- what's for sale: the version picked, whatever its condition */
 // eBay's, for the stamped reverse holos (ebay_photos.py in PokeSniper)
-const LIVE = new Map(), LIVES = new Map();   // card id -> [[item, price, shipping, title, [photos], auction]...], set -> its file
+const LIVE = new Map(), LIVES = new Map();   // card id -> [[item, price, shipping, title, [photos], auction, condition]...], set -> its file
 const ebayShot = (k, size) => `https://i.ebayimg.com/images/g/${encodeURIComponent(k)}/s-l${size}.jpg`;
 async function loadPhotos(c) {
   if (!isStamped(c) || LIVE.has(c.id)) return;
@@ -3518,22 +3509,52 @@ async function loadPhotos(c) {
   if (sheetCard !== c) return;
   $("#photos").innerHTML = photosBox(c); $("#drawn").innerHTML = drawnNote(c);
 }
-function photosBox(c) {
-  const p = COND.of.get(c.id), kind = sheetKind(c), sold = (p?.ph || []).filter(x => x[1] === kind && x[9].length), live = isStamped(c) ? LIVE.get(c.id) || [] : [];
-  const what = verName(c) && c.fin.length > 1 ? `, ${esc(verName(c).toLowerCase())}` : "";
-  const more = `<a href="${esc(ebayLive(c))}" target="_blank" rel="noopener">See more on eBay ↗</a>`;
-  const strip = all => `<div class="shots">${all.join("")}</div>`;
-  const shown = live.length ? `<h3 class="sech">Real photos${what}</h3><div class="note why">For sale on eBay as of ${esc(priceAt(LIVE.at[c.set.slug]))}. Tap one to look closer. ${more}</div>${strip(live.map(x =>
-    `<button data-live="${esc(x[0])}"><img src="${ebayShot(x[4][0], 300)}" alt="" loading="lazy">${x[4].length > 1 ? `<i>${x[4].length}</i>` : ""}<b>${money(x[1])}</b><span>${x[5] ? "Auction, so far" : x[2] ? `+ ${money(x[2])} shipping` : x[2] === 0 ? "Free shipping" : "Buy it now"}</span><em>${esc(x[3])}</em></button>`))}` : "";
-  const gone = sold.length ? `<h3 class="sech">Sold on TCGplayer with photos${what}</h3><div class="note why">The condition is what the seller called it.</div>${strip(sold.map(x =>
-    `<button data-shots="${esc(x[6])}"><img src="${shot(x[9][0], 300)}" alt="" loading="lazy">${x[9].length > 1 ? `<i>${x[9].length}</i>` : ""}<b>${money(x[3])}</b><span>${x[2]}${slabIn(x) ? ` · ${esc(slabIn(x))}` : ""}</span><span>${esc(day(x[0]))}</span><em>${esc(x[7])}</em></button>`))}` : "";
-  return shown + gone || (p?.ph || c.x ? `<div class="note">No sellers' photos of this one here yet. ${more}</div>` : "");
+// {code: its condition, "MP/HP" when the seller said both, p, ship, title, site, href, auction, thumb,
+// photos}: eBay's, TCGplayer's with photos, and its cheapest in each condition (catalog.py's
+// "o" and "l"). The condition picked first, then by price
+function offersOf(c) {
+  const d = COND.of.get(c.id) || {}, kind = sheetKind(c), out = [];
+  if (isStamped(c)) for (const [item, p, ship, title, ph, auction, code = ""] of LIVE.get(c.id) || [])
+    out.push({code, p, ship, title, site: "eBay", href: `https://www.ebay.com/itm/${encodeURIComponent(item)}`, auction, thumb: ebayShot(ph[0], 300), photos: ph.map(k => ebayShot(k, 1600))});
+  // a reverse holo put up as the regular one, going by its title, is with the reverse holos
+  const reverse = x => /\brev(erse)?\b/i.test(x[4]), R = FIN.R[0], has = c.fin?.some(([k]) => k === "R");
+  const own = !d.o ? [] : !has ? d.o[kind] || [] : kind === R ? [...(d.o[R] || []), ...Object.entries(d.o).filter(([k]) => k !== R).flatMap(([, l]) => l.filter(reverse))] : (d.o[kind] || []).filter(x => !reverse(x));
+  for (const [p, ship, code, id, title, ph] of own)
+    out.push({code, p, ship, title, site: "TCGplayer", href: `https://www.tcgplayer.com/product/listing/${encodeURIComponent(id)}`, thumb: shot(ph[0], 300), photos: ph.map(k => shot(k, 1000))});
+  for (const [code, [p, ship, n]] of Object.entries(d.l?.[kind] || {}))
+    if (!own.some(x => x[0] === p && x[1] === ship && x[2] === code))
+      out.push({code, p, ship, title: n === 1 ? "TCGplayer's only one in this condition" : n ? `Cheapest of TCGplayer's ${n} in this condition` : "TCGplayer's cheapest in this condition", site: "TCGplayer", href: tcgUrl(c, code), photos: []});
+  const mine = x => x.code.split("/").includes(sheetCond);
+  return out.sort((a, b) => mine(b) - mine(a) || !!a.auction - !!b.auction || a.p + (a.ship || 0) - b.p - (b.ship || 0));
 }
-function openLive(id) {
-  const x = LIVE.get(sheetCard.id)?.find(x => x[0] === id);
-  if (!x) return;
-  openViewer("Photos of one for sale", x[4].map(k => ebayShot(k, 1600)), `<b>${money(x[1])}</b>${x[2] ? ` + ${money(x[2])} shipping` : ""} · ${x[5] ? "auction, price so far" : "for sale on eBay"}<div>${esc(x[3])}</div>
-    <a href="https://www.ebay.com/itm/${encodeURIComponent(x[0])}" target="_blank" rel="noopener">See it on eBay ↗</a>`);
+const codeName = code => { const l = code.split("/").filter(Boolean).map(k => CONDS.find(([x]) => x === k)?.[1] || k); return l.length > 1 ? `Seller says ${l.join(" and ")}` : l[0] || "Condition not given"; };
+const shipText = x => x.ship ? `+ ${money(x.ship)} shipping` : x.ship === 0 ? "free shipping" : "";
+let OFFERS = [];
+function offerRow(x, i) {
+  const on = x.code.split("/").includes(sheetCond);
+  return `<div class="offer">${x.photos.length ? `<button class="pic" data-offer="${i}" aria-label="Photos of this one"><img src="${x.thumb}" alt="" loading="lazy">${x.photos.length > 1 ? `<i>${x.photos.length}</i>` : ""}</button>` : `<span class="pic none">No photo</span>`}
+    <a href="${esc(x.href)}" target="_blank" rel="noopener"><span class="cnd"><b class="${on ? "on" : ""}">${esc(x.code || "?")}</b>${esc(codeName(x.code))}</span>
+      <span class="cost"><b>${money(x.p)}</b> ${x.auction ? "auction, so far" : shipText(x)}</span><span class="what">${esc(x.title)}</span><span class="site">${x.site} ↗</span></a></div>`;
+}
+function photosBox(c) {
+  const p = COND.of.get(c.id), kind = sheetKind(c), sold = (p?.ph || []).filter(x => x[1] === kind && x[9].length), SHOWN = 6;
+  const what = verName(c) && c.fin.length > 1 ? `, ${esc(verName(c).toLowerCase())}` : "", name = CONDS.find(([k]) => k === sheetCond)[1];
+  OFFERS = offersOf(c);
+  const rows = OFFERS.map(offerRow), here = OFFERS.some(x => x.code.split("/").includes(sheetCond)), ebay = OFFERS.some(x => x.site === "eBay"), tcg = OFFERS.some(x => x.site === "TCGplayer");
+  const more = `More on <a href="${esc(ebayLive(c))}" target="_blank" rel="noopener">eBay ↗</a>${c.x ? "" : ` or <a href="${esc(tcgUrl(c))}" target="_blank" rel="noopener">TCGplayer ↗</a>`}`;
+  const as = [ebay ? `eBay as of ${esc(priceAt(LIVE.at[c.set.slug]))}` : "", tcg ? `TCGplayer as of ${esc(day(p.at))}` : ""].filter(Boolean).join(", ");
+  const most = p?.v?.[kind]?.[sheetCond]?.[7], least = OFFERS.filter(x => x.code === sheetCond && !x.auction)[0];
+  const dear = most && least?.p > most ? ` Nobody paid that much for a ${name} one on TCGplayer in the past year: the most was ${money(most)}.` : "";
+  const shown = rows.length ? `<h3 class="sech">For sale now${what}</h3><div class="note why">${here ? `${name} ones first, then by price.` : `No ${name} ones here, so these are the other conditions.`}${dear}</div>
+    <div class="offers">${rows.slice(0, SHOWN).join("")}</div>${rows.length > SHOWN ? `<details class="older"><summary>${rows.length - SHOWN} more</summary><div class="offers">${rows.slice(SHOWN).join("")}</div></details>` : ""}
+    <div class="note">${as}. The condition is what the seller says. ${more}.</div>` : "";
+  const gone = sold.length ? `<h3 class="sech">Sold on TCGplayer with photos${what}</h3><div class="note why">The condition is what the seller called it.</div><div class="shots">${sold.map(x =>
+    `<button data-shots="${esc(x[6])}"><img src="${shot(x[9][0], 300)}" alt="" loading="lazy">${x[9].length > 1 ? `<i>${x[9].length}</i>` : ""}<b>${money(x[3])}</b><span>${x[2]}${slabIn(x) ? ` · ${esc(slabIn(x))}` : ""}</span><span>${esc(day(x[0]))}</span><em>${esc(x[7])}</em></button>`).join("")}</div>` : "";
+  return shown + gone || (p || c.x ? `<div class="note">No listings of this one here yet. ${more}.</div>` : "");
+}
+function openOffer(x) {
+  if (x) openViewer("Photos of one for sale", x.photos, `<b>${money(x.p)}</b> ${x.auction ? "auction, so far" : shipText(x)} · <b>${esc(codeName(x.code))}</b><div>${esc(x.title)}</div>
+    <a href="${esc(x.href)}" target="_blank" rel="noopener">See it on ${x.site} ↗</a>`);
 }
 function openViewer(label, photos, text) {
   $("#viewer")?.remove();
@@ -3659,8 +3680,8 @@ sheet.addEventListener("click", e => {
   const c = sheetCard, have = c && owned(c);
   const shots = e.target.closest("[data-shots]");
   if (shots) return openShots(shots.dataset.shots);
-  const live = e.target.closest("[data-live]");
-  if (live) return openLive(live.dataset.live);
+  const offer = e.target.closest("[data-offer]");
+  if (offer) return openOffer(OFFERS[offer.dataset.offer]);
   if (e.target.closest("#viewer")) { if (e.target.closest("#vx") || e.target.matches(".viewer, .strip")) $("#viewer").remove(); return; }
   const mine = e.target.closest("[data-copy-cond]");
   if (mine) return setCopyCond(c, +mine.dataset.copy, mine.dataset.copyCond);
