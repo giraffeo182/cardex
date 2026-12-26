@@ -5,8 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cardex</title>
 <meta name="description" content="Every Pokémon card, every set, with prices. Fast and offline.">
-<meta name="theme-color" content="#0e0f13" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0f13">
+<script>
+// Light or dark: what's picked in Settings, or what the device is set to. Here
+// and not in app.js so the page never shows in the other one first.
+window.Theme = {
+  device: matchMedia("(prefers-color-scheme: light)"),
+  get() { try { const t = JSON.parse(localStorage.getItem("cardex.theme")); return t === "light" || t === "dark" ? t : "auto"; } catch { return "auto"; } },
+  apply(t = this.get()) {
+    const light = t === "light" || (t === "auto" && this.device.matches);
+    document.documentElement.dataset.theme = light ? "light" : "dark";
+    document.querySelector("meta[name=theme-color]").content = light ? "#f5f6f8" : "#0e0f13";
+  },
+};
+Theme.apply();
+Theme.device.addEventListener("change", () => Theme.apply());
+document.addEventListener("visibilitychange", () => Theme.apply());
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Cardex">
@@ -23,14 +38,12 @@
   --top: env(safe-area-inset-top, 0px); --bot: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
 }
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f5f6f8; --panel: #ffffff; --panel2: #eceef2; --line: #dde0e7;
-    --text: #14161b; --muted: #5b6273; --faint: #8a90a0;
-    --graph: #a87b00; --accent: #f2b600; --accent-ink: #1d1600; --price: #13804a; --danger: #c62828;
-    --bar: rgba(245, 246, 248, .88);
-    color-scheme: light;
-  }
+:root[data-theme="light"] {
+  --bg: #f5f6f8; --panel: #ffffff; --panel2: #eceef2; --line: #dde0e7;
+  --text: #14161b; --muted: #5b6273; --faint: #8a90a0;
+  --graph: #a87b00; --accent: #f2b600; --accent-ink: #1d1600; --price: #13804a; --danger: #c62828;
+  --bar: rgba(245, 246, 248, .88);
+  color-scheme: light;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 /* On an iPhone, a page shorter than the screen opened from the home screen gets
@@ -344,7 +357,7 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .toast span { overflow: hidden; text-overflow: ellipsis; }
 .toast:not(:has(button)) { white-space: normal; text-align: center; border-radius: 20px; width: max-content; }
 .toast button { color: var(--accent); font-weight: 700; }
-@media (prefers-color-scheme: light) { .toast button { color: #8a6400; } }
+[data-theme="light"] .toast button { color: #8a6400; }
 .btn.busy::before { animation: spin .8s linear infinite; }
 .btn.busy::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); }
 .icon:disabled { opacity: .6; }

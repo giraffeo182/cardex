@@ -461,9 +461,18 @@ function markNew() {
 function viewAbout() {
   const top = LOG.list?.[0];
   setTitle("Settings", top ? `Cardex ${top.version}` : "Cardex");
-  main.innerHTML = `${priceBar()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>`;
+  main.innerHTML = `${priceBar()}${themePanel()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>`;
   drawOffline(); countOffline();
 }
+// light, dark or the device's own (Theme is in index.html)
+const themePanel = () => window.Theme ? `<div class="panel"><b>Appearance</b><div class="chips">${[["auto", "Match device"], ["light", "Light"], ["dark", "Dark"]].map(([k, t]) => `<button class="chip ${Theme.get() === k ? "on" : ""}" data-theme-pick="${k}" aria-pressed="${Theme.get() === k}">${t}</button>`).join("")}</div></div>` : "";
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-theme-pick]");
+  if (!b) return;
+  store.set("theme", b.dataset.themePick);
+  Theme.apply(b.dataset.themePick);
+  for (const x of b.parentNode.children) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }
+});
 function viewLog() {
   const top = LOG.list?.[0];
   setTitle("Changelog", top ? `Cardex ${top.version}` : "Cardex");

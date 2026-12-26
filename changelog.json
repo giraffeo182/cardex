@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.54.0",
+      "date": "2026-12-26",
+      "title": "Light or dark",
+      "notes": [
+        "Settings has an Appearance choice: Match device, Light or Dark. It starts on Match device, which is what Cardex did before."
+      ]
+    },
+    {
       "version": "2.53.0",
       "date": "2026-12-26",
       "title": "The changelog gets its own button",
