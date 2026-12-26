@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.36.1",
+      "date": "2026-12-26",
+      "title": "All 156 Unova Pokémon on the Black Bolt & White Flare list",
+      "notes": [
+        "The Black Bolt & White Flare IR/SIR watchlist now has the five Pokémon that only got promos: Victini 208, Thundurus 209, Tornadus 210, Gothitelle 211 and Reuniclus 212.",
+        "That makes one card for each of the 156 Unova Pokémon, plus the two trainer SIRs, Hilda and N's Plan: 158 cards."
+      ]
+    },
+    {
       "version": "2.36.0",
       "date": "2026-12-26",
       "title": "Wishlists are now watchlists",

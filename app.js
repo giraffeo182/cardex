@@ -1857,17 +1857,26 @@ function wishBox(c) {
   }).join("")}<button class="chip" data-wish="+">+ Watchlist</button></div></div>`;
 }
 // A list the owner asked for, put on their phone once (the one Card Counter's linked
-// on): every Illustration Rare and Special Illustration Rare of Black Bolt and White Flare
+// on): every Illustration Rare and Special Illustration Rare of Black Bolt and White
+// Flare, and the promos of the five Unova Pokémon that have neither. "bbwf" says how
+// much of it has been put there: 1 (or true) without the promos, 2 all of it
+const UNOVA_PROMOS = ["victini-208", "thundurus-209", "tornadus-210", "gothitelle-211", "reuniclus-212"];
 function ownersLists() {
-  if (!ccKey() || store.get("bbwf", false)) return;
+  const had = +store.get("bbwf", 0);
+  if (!ccKey() || had >= 2) return;
   const cards = ["black-bolt", "white-flare"].flatMap(g => D.bySet[D.bySlug.get(g)?.i] || []).filter(c => /^(Special )?Illustration Rare$/.test(c.r));
-  if (!cards.length) return;
-  // (the name the first button gave a list on its first day)
-  for (const l of COL.data.wishes) if (l.name === "Wishlist") l.name = "Watchlist";
-  const at = new Date().toISOString().slice(0, 10);
-  COL.data.wishes.push({id: "bbwf", name: "Black Bolt & White Flare IR/SIR", cards: cards.map(c => ({key: c.key, fin: "", at, p: wishPrice(c, "")}))});
+  const promos = UNOVA_PROMOS.map(k => D.byKey.get(`${k}-promo`)).filter(Boolean);
+  if (!cards.length || promos.length < UNOVA_PROMOS.length) return;
+  const at = new Date().toISOString().slice(0, 10), entry = c => ({key: c.key, fin: "", at, p: wishPrice(c, "")});
+  if (!had) {
+    // (the name the first button gave a list on its first day)
+    for (const l of COL.data.wishes) if (l.name === "Wishlist") l.name = "Watchlist";
+    COL.data.wishes.push({id: "bbwf", name: "Black Bolt & White Flare IR/SIR", cards: cards.map(entry)});
+  }
+  const l = watchlist("bbwf");                 // (none if it's been deleted since)
+  if (l) l.cards.unshift(...promos.filter(c => !l.cards.some(e => e.key === c.key)).map(entry));
   colPersist();
-  store.set("bbwf", true);
+  store.set("bbwf", 2);
 }
 function viewWish(id) {
   const l = watchlist(id);
