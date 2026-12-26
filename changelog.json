@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.56.0",
+      "date": "2026-12-26",
+      "title": "Tilt a card to see its holo",
+      "notes": [
+        "Tap the picture on a card's page to see it full screen, then tilt your phone or drag the card. It leans, and its foil shines and changes color. An iPhone asks to use motion first. If you say no, dragging still works.",
+        "The foil goes by the card's set, rarity and the version you picked: stars on Base Set, bubbles on the older holos, stripes on Black Bolt and White Flare, Poké Balls and Master Balls, cracked ice, rainbow and gold. Reverse holos shine around the picture, and cards that aren't holo just get a soft shine.",
+        "The foil is drawn over the card's picture, so it's not exactly like the one on your copy.",
+        "You can turn it off in Settings, under Holo cards."
+      ]
+    },
+    {
       "version": "2.55.1",
       "date": "2026-12-26",
       "title": "No CN button on Sets",

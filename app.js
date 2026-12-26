@@ -467,7 +467,7 @@ function markNew() {
 function viewAbout() {
   const top = LOG.list?.[0];
   setTitle("Settings", top ? `Cardex ${top.version}` : "Cardex");
-  main.innerHTML = `${priceBar()}${themePanel()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>`;
+  main.innerHTML = `${priceBar()}${themePanel()}${holoPanel()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>`;
   drawOffline(); countOffline();
 }
 // light, dark or the device's own (Theme is in index.html)
@@ -477,6 +477,15 @@ document.addEventListener("click", e => {
   if (!b) return;
   store.set("theme", b.dataset.themePick);
   Theme.apply(b.dataset.themePick);
+  for (const x of b.parentNode.children) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }
+});
+// whether a tap on a card's picture opens it full screen, to tilt it (holo.js)
+const holoOn = () => !!window.WebGLRenderingContext && store.get("holo", true);
+const holoPanel = () => `<div class="panel"><b>Holo cards</b><div class="muted">Tap a card's picture, then tilt your phone or drag the card to see its foil. The foil is drawn, so it's not exactly like your copy's.</div><div class="chips">${[[true, "On"], [false, "Off"]].map(([k, t]) => `<button class="chip ${store.get("holo", true) === k ? "on" : ""}" data-holo="${k}" aria-pressed="${store.get("holo", true) === k}">${t}</button>`).join("")}</div></div>`;
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-holo]");
+  if (!b) return;
+  store.set("holo", b.dataset.holo === "true");
   for (const x of b.parentNode.children) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }
 });
 function viewLog() {
@@ -3544,7 +3553,7 @@ function drawSheet(c) {
     </header>
     <div id="vers">${verTabs(c)}</div>
     <div class="body">
-      <div><div class="big" id="big"><img src="${esc(pic(c))}" alt=""><img class="hi" src="${esc(pic(c, true))}" alt="${esc(c.name)}" onload="this.classList.add('ready')"><span id="stamp">${stampOn(c, sheetFin)}</span></div>
+      <div><div class="big" id="big" ${holoOn() ? `role="button" tabindex="0" aria-label="See it full screen"` : ""}><img src="${esc(pic(c))}" alt=""><img class="hi" src="${esc(pic(c, true))}" alt="${esc(c.name)}" onload="this.classList.add('ready')"><span id="stamp">${stampOn(c, sheetFin)}</span></div>
       <div class="note mid" id="drawn">${drawnNote(c)}</div></div>
       <div class="info">
         <h2>${esc(c.name)}</h2>
@@ -3852,6 +3861,18 @@ function openViewer(label, photos, text) {
   sheet.append(el);
   $("#vx").focus();
 }
+// the card full screen, with the foil of the version picked
+function openHolo(c) {
+  const fin = sheetFin, type = (D.raw.kind?.k[D.raw.kind.c[c.i]] || ""), late = new Promise(ok => setTimeout(ok, 1500));
+  $("#viewer")?.remove();
+  const el = document.createElement("div");
+  el.className = "viewer tilt"; el.id = "viewer"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", c.name);
+  el.innerHTML = `<button class="icon" id="vx" aria-label="Close">${ICON.x}</button><div class="holo up"><img src="${esc($("#big .hi.ready")?.src || pic(c))}" alt="${esc(c.name)}">${stampOn(c, fin)}</div>`;
+  sheet.append(el);
+  $("#vx").focus();
+  // which version it is comes with its prices, so those first, but not for long
+  Holo.open(el, pic(c, true), pic(c), Promise.race([condFor(c).catch(() => {}), late]).then(() => Holo.foilOf(c, kindOf(c, fin), type, c.of >= 0 ? D.cards[c.of] : c)));
+}
 function openShots(id) {
   const x = COND.of.get(sheetCard.id)?.ph?.find(x => x[6] === id);
   if (!x) return;
@@ -3980,6 +4001,7 @@ sheet.addEventListener("click", e => {
   const offer = e.target.closest("[data-offer]");
   if (offer) return openOffer(OFFERS[offer.dataset.offer]);
   if (e.target.closest("#viewer")) { if (e.target.closest("#vx") || e.target.matches(".viewer, .strip")) $("#viewer").remove(); return; }
+  if (e.target.closest("#big") && holoOn()) return openHolo(c);
   const mine = e.target.closest("[data-copy-cond]");
   if (mine) return setCopyCond(c, +mine.dataset.copy, mine.dataset.copyCond);
   const pick = e.target.closest("[data-cond]");
@@ -4061,6 +4083,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && $("#viewer")) $("#viewer").remove();
   else if (e.key === "Escape") closeCard();
   else if ($("#viewer")) return;
+  else if (e.key === "Enter" && e.target.id === "big" && holoOn()) { e.preventDefault(); openHolo(sheetCard); }
   else if (e.key === "ArrowLeft") stepCard(-1);
   else if (e.key === "ArrowRight") stepCard(1);
 });
