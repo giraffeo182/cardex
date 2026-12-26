@@ -438,7 +438,9 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .note.why + table.conds { margin-top: 10px; }
 .conds tr.past td, .conds tr.past td b { color: var(--faint); font-weight: 400; }
 .conds tr.on td:first-child { color: var(--text); font-weight: 600; }
-.conds td.est b { color: var(--muted); font-weight: 600; }
+.conds td.est { color: var(--muted); }
+.conds.prices td { font-variant-numeric: tabular-nums; }
+.conds.prices td .s { display: block; }
 .myprice { margin-top: 10px; max-width: 220px; }
 .copy { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .copyrow { display: flex; gap: 8px; align-items: end; min-width: 0; }

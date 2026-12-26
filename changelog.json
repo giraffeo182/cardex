@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.51.0",
+      "date": "2026-12-26",
+      "title": "Sold photos and prices, each on their own",
+      "notes": [
+        "Last sold with photos: the last one in each condition that had a photo, or No pic.",
+        "Prices by condition is now right under it, with what the last one in each condition sold for and when, the market price, and how many sold in a year. It replaces the table at the bottom of the page.",
+        "More photos are coming. Cardex used to see only a card's last five sales with photos, so five Damaged ones hid the last Near Mint one. Now it asks for every condition, and cards over $20 fill in over the next few days.",
+        "Fixed: For sale now could say nobody paid that much when a copy with photos had sold for more."
+      ]
+    },
+    {
       "version": "2.50.0",
       "date": "2026-12-26",
       "title": "One recent sale per condition",
