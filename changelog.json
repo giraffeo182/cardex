@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.49.1",
+      "date": "2026-12-26",
+      "title": "Selected cards keep their own border",
+      "notes": [
+        "Fixed: the borders of selected cards next to each other ran together. A selected card is now a little smaller, so there's a gap between them."
+      ]
+    },
+    {
       "version": "2.49.0",
       "date": "2026-12-26",
       "title": "Slide to select, and put cards on a watchlist",
