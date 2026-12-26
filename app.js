@@ -87,7 +87,8 @@ const MOVES = [["gp", "Gainers, %"], ["gd", "Gainers, $"], ["fp", "Fallers, %"],
 // hidden unless switched on, remembered between visits
 // hidden too in Search: the cards that aren't in English ("japan" from when
 // they were all Japanese; so is the /japan in a Pokémon's address)
-const OPT = Object.assign({variants: false, reprints: false, ntl: false, japan: false, rare: false}, store.get("opts", {}));
+// (balls: the Poké Ball and Master Ball ones, and Ascended Heroes' like them)
+const OPT = Object.assign({variants: false, balls: true, reprints: false, ntl: false, japan: false, rare: false}, store.get("opts", {}));
 
 /* ================================================================ data */
 let D = null;
@@ -481,11 +482,15 @@ document.addEventListener("click", e => {
 });
 // whether a tap on a card's picture opens it full screen, to tilt it (holo.js)
 const holoOn = () => !!window.WebGLRenderingContext && store.get("holo", true);
-const holoPanel = () => `<div class="panel"><b>Holo cards</b><div class="muted">Tap a card's picture, then tilt your phone or drag the card to see its foil. The foil is drawn, so it's not exactly like your copy's.</div><div class="chips">${[[true, "On"], [false, "Off"]].map(([k, t]) => `<button class="chip ${store.get("holo", true) === k ? "on" : ""}" data-holo="${k}" aria-pressed="${store.get("holo", true) === k}">${t}</button>`).join("")}</div></div>`;
+// an iPhone asks whether Cardex may use motion. If that's a no, it's dragging
+// from then on, and it isn't asked again
+const tiltAsk = () => Holo.askMotion().then(ok => { if (ok) return; store.set("holo", "drag"); toast("Drag only from now on. You can change it in Settings."); for (const x of document.querySelectorAll("[data-holo]")) x.classList.toggle("on", x.dataset.holo === "drag"); });
+const holoPanel = () => `<div class="panel"><b>Holo cards</b><div class="muted">Tap a card's picture, then tilt your phone or drag the card to see its foil. The foil is drawn, so it's not exactly like your copy's.</div><div class="chips">${[[true, "Tilt or drag"], ["drag", "Drag only"], [false, "Off"]].map(([k, t]) => `<button class="chip ${store.get("holo", true) === k ? "on" : ""}" data-holo="${k}" aria-pressed="${store.get("holo", true) === k}">${t}</button>`).join("")}</div></div>`;
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-holo]");
   if (!b) return;
-  store.set("holo", b.dataset.holo === "true");
+  store.set("holo", {true: true, false: false}[b.dataset.holo] ?? "drag");
+  if (b.dataset.holo === "true") tiltAsk();
   for (const x of b.parentNode.children) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }
 });
 function viewLog() {
@@ -1062,12 +1067,13 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     $("#read").classList.toggle("hidden", !found?.phrases.length);
     // (asked for by name, like "staff", the ones that are switched off are let in)
     const lets = k => world && !!found?.lets.includes(k);
-    const okV = c => !filters || OPT.variants || !c.v || lets("V"), okN = c => !filters || OPT.ntl || !c.ntl || lets("N"), okR = c => !filters || OPT.reprints || !rep(c) || lets("R");
+    const okV = c => !filters || !c.v || (isBall(c) ? OPT.balls : OPT.variants) || lets("V"), okN = c => !filters || OPT.ntl || !c.ntl || lets("N"), okR = c => !filters || OPT.reprints || !rep(c) || lets("R");
     const okJ = c => !world || OPT.japan || !!f.eras.length || !c.set.jp || lets("J");
     const idle = search && !found && !f.rar.length;
     // the toggles and their counts, for what's here (of what's found, in Search)
     const pool = search && found ? found.list : base;
-    const opts = [["variants", "Variants", pool.filter(c => c.v && okN(c) && okR(c) && okJ(c)).length],
+    const opts = [["balls", "Ball patterns", pool.filter(c => c.v && isBall(c) && okN(c) && okR(c) && okJ(c)).length],
+                  ["variants", "Variants", pool.filter(c => c.v && !isBall(c) && okN(c) && okR(c) && okJ(c)).length],
                   ["reprints", "Reprints", pool.filter(c => rep(c) && okV(c) && okN(c) && okJ(c)).length],
                   ["ntl", "Not legal", pool.filter(c => c.ntl && okV(c) && okR(c) && okJ(c)).length],
                   ["japan", eras ? "Japanese" : "Other languages", world && !f.eras.length ? pool.filter(c => c.set.jp && okV(c) && okN(c) && okR(c)).length : 0]].filter(o => filters && (o[2] || (world && OPT[o[0]] && !f.eras.length)));
@@ -2913,6 +2919,18 @@ const PATTERNS = [[2, /master ball/i], [3, /pok[eé] ball pattern/i], [4, /^(pok
 // (a Japanese one's version is in its name)
 const versionOf = c => c.set.jp ? (c.name.match(NOTES_RX) || []).join(" ").replace(/[()[\]]/g, "") : c.v;
 const kinOf = c => D.bySet[c.set.i].filter(x => x.num === c.num && plainName(x) === plainName(c));
+// one that's a card of its own for the pattern in its foil, and what that's called on its button
+const BALL_RX = /(master|pok[eé]|friend|love|quick|dusk) ball( pattern| mirror|$)|energy symbol|^team rocket$/i;
+const isBall = c => BALL_RX.test(versionOf(c));
+const ballName = c => { const m = BALL_RX.exec(versionOf(c)); return !m[1] ? /energy/i.test(m[0]) ? "Energy" : "Team Rocket" : m[1].replace(/^./, x => x.toUpperCase()).replace(/^Poke/, "Poké") + " Ball"; };
+// every version there is of a card, for the buttons on top of its page: {c, fin, name}
+function versionsOf(c) {
+  const own = c => c.fin ? c.fin.map(([k], i) => ({c, fin: i ? k : "", name: `${FIN[k][1]}${isStamped(c, i ? k : "") ? ", stamped" : ""}`})) : [{c, fin: "", name: "Regular"}];
+  const kin = kinOf(c), balls = kin.filter(isBall);
+  if (!balls.length) return own(c);
+  const plain = isBall(c) ? kin.find(x => !versionOf(x)) || kin.find(x => !isBall(x)) : c;
+  return [...(plain ? own(plain) : []), ...balls.sort((a, b) => /master/i.test(versionOf(a)) - /master/i.test(versionOf(b))).map(c => ({c, fin: "", name: ballName(c)}))];
+}
 const plainOf = c => c.set.jp ? kinOf(c).find(x => !versionOf(x)) || c : (c.v && D.bySet[c.set.i].find(x => x.num === c.num && !x.v && plainName(x) === plainName(c))) || c;
 function finishesOf(c) {
   c = plainOf(c);
@@ -3595,10 +3613,13 @@ function drawSheet(c) {
 // below is about the one picked
 const verName = (c, fin = sheetFin) => c.fin ? FIN[finOf(c, fin) || c.fin[0][0]][1] : "";
 const isStamped = (c, fin = sheetFin) => !!STAMPED[c.set.slug] && verName(c, fin) === "Reverse holo";
-const verTabs = c => !(c.fin?.length > 1) ? "" : `<div class="vtabs" role="group" aria-label="Version">${c.fin.map(([k], i) => {
-  const fin = i ? k : "", {p, est} = condPrice(c, "NM", undefined, fin), on = sheetFin === fin;
-  return `<button class="${on ? "on" : ""}" aria-pressed="${on}" data-fin="${fin}"><b>${FIN[k][1]}${isStamped(c, fin) ? ", stamped" : ""}</b><span>${est && p != null ? "~" : ""}${money(p)}</span></button>`;
-}).join("")}</div>`;
+const verTabs = c => {
+  const all = versionsOf(c);
+  return all.length < 2 ? "" : `<div class="vtabs ${all.length > 3 ? "many" : ""}" role="group" aria-label="Version">${all.map(x => {
+    const {p, est} = condPrice(x.c, "NM", undefined, x.fin), on = x.c === c && sheetFin === x.fin;
+    return `<button class="${on ? "on" : ""}" aria-pressed="${on}" data-fin="${x.fin}" data-of="${x.c.id}"><b>${x.name}</b><span>${est && p != null ? "~" : ""}${money(p)}</span></button>`;
+  }).join("")}</div>`;
+};
 const sheetLine = c => esc([c.set.name, c.fin?.length > 1 ? verName(c) : ""].filter(Boolean).join(" · "));
 const subLine = c => [c.num, c.r || "No rarity", c.v, c.fin?.length > 1 ? verName(c) + (isStamped(c) ? ", stamped" : "") : ""].filter(Boolean).map(esc).join(" · ");
 // the big price, for the condition picked
@@ -3865,13 +3886,14 @@ function openViewer(label, photos, text) {
 function openHolo(c) {
   const fin = sheetFin, type = (D.raw.kind?.k[D.raw.kind.c[c.i]] || ""), late = new Promise(ok => setTimeout(ok, 1500));
   $("#viewer")?.remove();
-  const el = document.createElement("div");
+  const el = document.createElement("div"), tilt = store.get("holo", true) === true;
+  if (tilt) tiltAsk();
   el.className = "viewer tilt"; el.id = "viewer"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", c.name);
   el.innerHTML = `<button class="icon" id="vx" aria-label="Close">${ICON.x}</button><div class="holo up"><img src="${esc($("#big .hi.ready")?.src || pic(c))}" alt="${esc(c.name)}">${stampOn(c, fin)}</div>`;
   sheet.append(el);
   $("#vx").focus();
   // which version it is comes with its prices, so those first, but not for long
-  Holo.open(el, pic(c, true), pic(c), Promise.race([condFor(c).catch(() => {}), late]).then(() => Holo.foilOf(c, kindOf(c, fin), type, c.of >= 0 ? D.cards[c.of] : c)));
+  Holo.open(el, pic(c, true), pic(c), Promise.race([condFor(c).catch(() => {}), late]).then(() => Holo.foilOf(c, kindOf(c, fin), type, c.of >= 0 ? D.cards[c.of] : c)), tilt);
 }
 function openShots(id) {
   const x = COND.of.get(sheetCard.id)?.ph?.find(x => x[6] === id);
@@ -4007,6 +4029,8 @@ sheet.addEventListener("click", e => {
   const pick = e.target.closest("[data-cond]");
   if (pick) { sheetCond = pick.dataset.cond; sheetGr = null; $("#ownbox").innerHTML = ownBox(c); return drawPicked(c); }
   const ver = e.target.closest("[data-fin]");
+  // (a ball pattern's a card of its own: its page instead of this one)
+  if (ver && +ver.dataset.of !== c.id) { openFin = ver.dataset.fin; return location.replace(`#${CUR.path}?c=${ver.dataset.of}`); }
   if (ver) return pickFin(c, ver.dataset.fin);
   if (e.target.closest("[data-sales]")) return loadEbay(c, true);
   if (e.target.closest("[data-wishes]")) { wishOpen = !wishOpen; return $("#wishbox").innerHTML = wishBox(c); }

@@ -38,12 +38,14 @@ const Holo = (() => {
   function foilOf(c, printing, type, from = c) {
     const t = Math.max(0, timeOf(from)), [era, usual] = TIMES[t], label = `${c.name} ${c.v}`, r = c.r;
     const win = WINDOWS[from.set.slug === "evolutions" ? "evo" : era][/Energy/.test(type) ? 2 : type.includes("|") || c.dex.length ? 0 : 1];
-    const is = (look, at) => ({look, at, win});
+    // (their picture goes all the way to the edge: Black & White's to Sword & Shield's EX, GX and V)
+    const bare = t > 4 && t < 9 && /(\bEX|\bV|\bGX|\bVMAX|\bVSTAR|V-UNION)$/.test(c.name.replace(/ [([].*/, ""));
+    const is = (look, at) => ({look, at, win, bare});
     if (/non-holo/i.test(label)) return is("", "full");
-    if (/master ball/i.test(label)) return is("master", "rev");
+    if (/master ball (pattern|mirror)/i.test(label)) return is("master", "rev");
     if (/poke ball pattern/i.test(label)) return is("ball", "rev");
     // (Ascended Heroes' have one big ball or symbol, that's already in the picture)
-    if (/energy symbol pattern/i.test(label) || /^(Poke|Friend|Love|Quick|Dusk) Ball$|^Team Rocket$/.test(c.v)) return is("shimmer", "rev");
+    if (/energy symbol pattern/i.test(label) || /(friend|love|quick|dusk) ball pattern|mirror (holo|foil)/i.test(label) || /^(Poke|Friend|Love|Quick|Dusk) Ball$|^Team Rocket$/.test(c.v)) return is("shimmer", "rev");
     const named = NAMED.find(([re]) => re.test(label))?.[1];
     if (/reverse/i.test(printing || "")) return is(named || (from.set.slug === "legendary-collection" ? "burst" : TINSEL.test(from.set.slug) ? "tinsel" : "shimmer"), from.set.slug === "legendary-collection" ? "full" : "rev");
     const holo = printing ? /holo/i.test(printing) : !/^(Common|Uncommon|Rare|None|Unconfirmed|)$/.test(r);
@@ -191,7 +193,7 @@ const Holo = (() => {
     uniform sampler2D card, pat;
     uniform vec2 px, tilt, tile, from;
     uniform vec3 hue, tint;
-    uniform vec4 win, how;      // where the picture is; band, flake, dust, relief
+    uniform vec4 win, edge, how;      // where the picture is; what's inside the border; band, flake, dust, relief
     uniform float tall, at;     // at: 0 no foil, 1 the picture, 2 all but that, 3 everywhere
     float lum(vec2 p) { return dot(texture2D(card, p).rgb, vec3(.3, .59, .11)); }
     float box(vec4 b, vec2 p) { vec2 s = vec2(.004, .003), m = smoothstep(b.xy - s, b.xy + s, p) * (1. - smoothstep(b.zw - s, b.zw + s, p)); return m.x * m.y; }
@@ -202,8 +204,8 @@ const Holo = (() => {
       vec2 light = vec2(-tilt.x, tilt.y) * vec2(.6, .75) + vec2(-.12, -.22);
       float near = exp(-dot(mid - light, mid - light) / .24), l = dot(c, vec3(.3, .59, .11));
       if (at > .5) {
-        float art = box(win, v), inside = box(vec4(.035, .025, .965, .975), v);
-        float where = at < 1.5 ? art : at < 2.5 ? inside * (1. - .75 * art) : 1.;
+        float art = box(win, v);
+        float where = box(edge, v) * (at < 1.5 ? art : at < 2.5 ? 1. - .75 * art : 1.);
         vec4 t = texture2D(pat, (p - from) / tile);
         vec2 slope = vec2(lum(v + vec2(px.x, 0.)) - lum(v - vec2(px.x, 0.)), lum(v + vec2(0., px.y)) - lum(v - vec2(0., px.y)));
         float roll = tilt.x * 1.1 - tilt.y * .9;
@@ -224,6 +226,39 @@ const Holo = (() => {
       }
       gl_FragColor = vec4(c + (at > .5 ? .1 : .16) * near * (1. - l * .5), 1.);
     }`;
+  // How far in the plain border goes, on the left, top, right and bottom, by the
+  // picture's own colors, or null without one: from most of the edge in, it's one
+  // color that ends about where borders do. (Silver ones get lighter and darker
+  // along the edge, and newer cards' art bursts out over them here and there)
+  function borderOf(img) {
+    const w = 240, h = Math.round(w * img.naturalHeight / img.naturalWidth), el = document.createElement("canvas");
+    el.width = w; el.height = h;
+    const g = el.getContext("2d", {willReadFrequently: true});
+    g.drawImage(img, 0, 0, w, h);
+    const {data} = g.getImageData(0, 0, w, h), start = Math.round(w * .02), MANY = 40;
+    const sides = [0, 1, 2, 3].map(side => {
+      const along = side % 2 ? w : h, ends = [];
+      const at = (i, d) => 4 * (side === 0 ? i * w + d : side === 1 ? d * w + i : side === 2 ? i * w + w - 1 - d : (h - 1 - d) * w + i);
+      for (let n = 0; n < MANY; n++) {
+        const i = Math.round(along * (.12 + .76 * n / (MANY - 1))), a = at(i, start);
+        const off = d => { const b = at(i, d); return Math.hypot(data[a] - data[b], data[a + 1] - data[b + 1], data[a + 2] - data[b + 2]) > 38; };
+        let d = start;
+        while (d < w * .09 && !(off(d) && off(d + 1))) d++;
+        if (d > w * .029 && d < w * (side === 3 ? .085 : .068)) ends.push(d);
+      }
+      return ends.sort((x, y) => x - y);
+    });
+    if (sides.reduce((t, l) => t + l.length, 0) < MANY * 4 * .36) return null;
+    const mid = l => l[l.length >> 1], all = mid(sides.flat().sort((x, y) => x - y));
+    return sides.map((l, n) => ((l.length > 7 ? mid(l) : all) + .7) / (n % 2 ? h : w));
+  }
+  // the part of a card that can have foil: not its border, but for the ones that
+  // are gold or rainbow to the edge, or have their picture there
+  function insideOf(img, foil) {
+    if (/gold|rainbow/.test(foil.look) || foil.bare) return [-1, -1, 2, 2];
+    const b = borderOf(img);
+    return b ? [b[0], b[1], 1 - b[2], 1 - b[3]] : [.05, .036, .95, .964];
+  }
   function painter(el, img, foil) {
     const gl = el.getContext("webgl", {alpha: false, antialias: false, powerPreference: "low-power"});
     if (!gl) return null;
@@ -253,7 +288,7 @@ const Holo = (() => {
     if (look) {
       gl.uniform2f(u("tile"), tile[0], tile[1] ?? tile[0]); gl.uniform2f(u("from"), ...(look.from || [0, 0]));
       gl.uniform3f(u("hue"), ...look.hue); gl.uniform3f(u("tint"), ...(look.tint || [0, 0, 0]));
-      gl.uniform4f(u("win"), ...foil.win); gl.uniform4f(u("how"), look.band, look.flake, look.dust, look.relief);
+      gl.uniform4f(u("win"), ...foil.win); gl.uniform4f(u("edge"), ...insideOf(img, foil)); gl.uniform4f(u("how"), look.band, look.flake, look.dust, look.relief);
     }
     const lean = u("tilt");
     return {
@@ -285,10 +320,22 @@ const Holo = (() => {
   const MOST = 16;                       // how far it leans, in degrees
   const TURN = 1.4;                      // how much of that for turning the phone: all of it at about 45 degrees
 
+  // The phone's angles, for whichever card's open. An iPhone asks first, and only
+  // from a tap: once each time Cardex is started, so it's still listened to between cards
+  let hear = null, asked = null, listening = false;
+  const heard = e => hear?.(e);
+  const listen = () => { if (!listening) { listening = true; window.addEventListener("deviceorientation", heard); } };
+  // false if it was said no to
+  function askMotion() {
+    const ask = window.DeviceOrientationEvent?.requestPermission;
+    if (!ask) { listen(); return Promise.resolve(true); }
+    return asked ||= ask.call(DeviceOrientationEvent).then(a => { if (a === "granted") listen(); return a === "granted"; }, () => { asked = null; return true; });
+  }
+
   // Shows it in el, a page over the rest that has one .holo (with the picture in
   // it, for till the foil's there and if it can't be). foil: a promise of
-  // foilOf()'s answer. It stops by itself once el is taken away or not shown
-  function open(el, src, small, foil) {
+  // foilOf()'s answer. motion: whether it goes by the phone too. It stops by itself once el is taken away or not shown
+  function open(el, src, small, foil, motion = true) {
     const card = el.querySelector(".holo"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches, stop = new AbortController(), on = {signal: stop.signal};
     let brush = null, canvas = null, still = null, held = null, over = false, tx = 0, ty = 0, x = 0, y = 0, shown = "", t0 = performance.now(), last = t0, moved = false;
     const turned = e => {
@@ -302,10 +349,7 @@ const Holo = (() => {
       moved = true;
       tx = clamp((across * Math.cos(way) + up * Math.sin(way)) * TURN); ty = clamp((up * Math.cos(way) - across * Math.sin(way)) * TURN);
     };
-    const listen = () => { if (!stop.signal.aborted) window.addEventListener("deviceorientation", turned, on); };
-    // an iPhone asks first, and only from a tap
-    const ask = window.DeviceOrientationEvent?.requestPermission;
-    if (!calm) { if (ask) ask.call(DeviceOrientationEvent).then(a => { if (a === "granted") listen(); }).catch(() => {}); else listen(); }
+    hear = motion && !calm ? turned : null;
 
     const lean = (px, py) => { const r = el.getBoundingClientRect(); return [px / r.width, py / r.height]; };
     const grab = (px, py) => { held = {px, py, x, y}; moved = true; };
@@ -346,7 +390,13 @@ const Holo = (() => {
     })().catch(() => {});                 // then it's the picture, that leans all the same
 
     (function frame(now) {
-      if (!el.isConnected || !el.offsetWidth) { stop.abort(); brush?.done(); brush = null; if (el.isConnected) el.remove(); return; }
+      if (!el.isConnected || !el.offsetWidth) {
+        stop.abort(); if (hear === turned) hear = null;
+        // (an iPhone could ask again if it wasn't listened to any more)
+        if (!hear && !asked && listening) { listening = false; window.removeEventListener("deviceorientation", heard); }
+        brush?.done(); brush = null; if (el.isConnected) el.remove();
+        return;
+      }
       // it turns a little by itself first, till it's moved
       const s = (now - t0) / 1000;
       if (!moved && !calm && s < 3.2) { const f = Math.sin(Math.PI * s / 3.2); tx = .45 * f * Math.sin(s * 3.1); ty = .25 * f * Math.cos(s * 2.3); } else if (!moved) tx = ty = 0;
@@ -362,5 +412,5 @@ const Holo = (() => {
       requestAnimationFrame(frame);
     })(t0);
   }
-  return {foilOf, open, draw, LOOKS};
+  return {foilOf, open, askMotion, insideOf, draw, LOOKS};
 })();

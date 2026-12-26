@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.57.0",
+      "date": "2026-12-26",
+      "title": "Poké Ball and Master Ball cards, and better holos",
+      "notes": [
+        "Poké Ball and Master Ball cards now show in Black Bolt, White Flare and Prismatic Evolutions, and Ascended Heroes' ball and Energy ones too. They were there before, but hidden with the variants. They count in the set's total and value. To hide them, open Filter and turn off Ball patterns.",
+        "A card's page has buttons for its Poké Ball and Master Ball versions, next to Regular and Reverse holo.",
+        "Holo foil stays off the card's border.",
+        "An iPhone is asked to use motion once each time you start Cardex, not for every card. If you say no, it isn't asked again. Settings has a Drag only choice, under Holo cards, that never asks."
+      ]
+    },
+    {
       "version": "2.56.1",
       "date": "2026-12-26",
       "title": "Calmer holos",
