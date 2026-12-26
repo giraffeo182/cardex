@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.41.0",
+      "date": "2026-12-26",
+      "title": "Go back in time in your collection too",
+      "notes": [
+        "The graph on the Collection page works like a set's: tap or slide along it, and every card you have shows what it was worth on that date, now, and the change. It's the same in each portfolio, and goes by your copies' versions and conditions. Slabs are counted at today's value.",
+        "On a card's own graph, the line stays where you leave it. Slide it all the way right to put it back."
+      ]
+    },
+    {
       "version": "2.40.2",
       "date": "2026-12-26",
       "title": "The line on the graph stays put",

@@ -1903,17 +1903,18 @@ function graphMark(el, g, [d, v]) {
   line.classList.remove("hidden"); dot.classList.remove("hidden");
   el.querySelector(".gv").innerHTML = `<b>${money(v)}</b> <span>${esc(day(d))}</span>${d === g.p[g.p.length - 1][0] ? "" : " " + sinceThen(v, g.p[g.p.length - 1][1])}`;
 }
-// with nobody touching it: at the date the cards are showing, or no line
-const listGraph = el => el.id === "setgraph" || el.id === "wishgraph";
+// with nobody touching it: at the date it was put on, or no line. Over a list of
+// cards that's the date they're all showing
+const LISTS = "#setgraph, #wishgraph, #colline", listGraph = el => el.matches(LISTS);
 function graphRest(el) {
-  const g = GRAPH.get(el), at = g && CUR.then && listGraph(el) && g.p.find(([d]) => d === CUR.then);
+  const g = GRAPH.get(el), then = listGraph(el) ? CUR.then : el.dataset.at, at = g && then && g.p.find(([d]) => d === then);
   if (at) return graphMark(el, g, at);
   if (!g || !el.querySelector(".gplot")) return;
   for (const x of el.querySelectorAll(".gx, .gdot")) x.classList.add("hidden");
   el.querySelector(".gv").innerHTML = g.head;
 }
-// a finger or the mouse along it: what it was worth then. On a set or a
-// watchlist, the cards go to that date too, and stay there
+// a finger or the mouse along it: what it was worth then, and it stays there.
+// Over a list of cards, they go to that date too
 const nearest = (g, plot, clientX) => {
   const box = plot.getBoundingClientRect(), x = (clientX - box.left) / box.width * 100;
   return g.p.reduce((a, b) => Math.abs(g.X(b[0]) - x) < Math.abs(g.X(a[0]) - x) ? b : a);
@@ -1923,7 +1924,9 @@ function graphTo(el, plot, clientX, keep) {
   const g = GRAPH.get(el), at = g && nearest(g, plot, clientX);
   if (!at) return;
   graphMark(el, g, at);
-  if (keep && listGraph(el)) setThen(at[0] === g.p[g.p.length - 1][0] ? "" : at[0]);
+  if (!keep) return;
+  const d = at[0] === g.p[g.p.length - 1][0] ? "" : at[0];
+  if (listGraph(el)) setThen(d); else el.dataset.at = d;
 }
 // Fingers by touch events, not pointer events: an iPhone calls those off as soon
 // as it takes a slide for a scroll, and only a touch can be kept from being one.
@@ -1969,7 +1972,7 @@ document.addEventListener("pointerout", e => {
   if (el && !plot.contains(e.relatedTarget)) graphRest(el);
 });
 
-/* ---- a set or watchlist on an earlier date ----
+/* ---- a set, a watchlist or your collection on an earlier date ----
    CUR.then: the date its graph's line was put on, "" for today
    CUR.past: what pastValue() gave for that graph */
 function setThen(d) {
@@ -1981,10 +1984,25 @@ document.addEventListener("click", e => { if (e.target.closest("[data-then-off]"
 // what a card was worth then: {was, now}. One that hadn't a price yet has its
 // first (late), and one with no past prices today's (flat), as in the graph
 function thenOf(c, i) {
+  if (CUR.kind === "col") return thenCopies(c, copiesHere(c), i);
   const fin = CUR.ver?.(c), now = condPrice(c, "NM", undefined, fin).p;
   if (now == null) return null;
   const line = pastLine(c, fin, now, CUR.past.files);
   return !line ? {was: now, now, flat: true} : line[i] ? {was: line[i], now} : {was: line.find(v => v > 0) || now, now, late: true};
+}
+// the copies you have, each by its version and condition. Slabs are at today's
+function thenCopies(c, copies, i) {
+  let was = 0, now = 0, real = 0, late = 0, n = 0;
+  for (const x of copies) {
+    const p = copyPrice(c, x).p;
+    if (p == null) continue;
+    const nm = condPrice(c, "NM", undefined, x.fin).p || p, line = x.gr ? null : pastLine(c, x.fin, nm, CUR.past.files);
+    n++; now += p;
+    if (!line) { was += p; continue; }
+    was += (line[i] || line.find(v => v > 0)) * p / nm;
+    if (line[i]) real++; else late++;
+  }
+  return n ? {was, now, n, late: !real && late > 0, flat: !real && !late} : null;
 }
 function showThen(tiles = $("#grid")?.querySelectorAll(".card[data-i]") || []) {
   const i = CUR.then && CUR.past ? CUR.past.days.indexOf(CUR.then) : -1, bar = $("#then");
@@ -2005,11 +2023,11 @@ function showThen(tiles = $("#grid")?.querySelectorAll(".card[data-i]") || []) {
   if (i >= 0) {
     const all = CUR.shown.map(c => thenOf(c, i)).filter(Boolean), was = all.reduce((t, m) => t + m.was, 0), now = all.reduce((t, m) => t + m.now, 0);
     const late = all.filter(m => m.late).length, flat = all.filter(m => m.flat).length;
-    bar.innerHTML = `<div><div><b>${esc(day(CUR.then))}</b> · ${plural(all.length, "card")}</div>${all.length ? `<div><b>${money(was)}</b> ${sinceThen(was, now)}</div>` : ""}${
+    bar.innerHTML = `<div><div><b>${esc(day(CUR.then))}</b> · ${plural(all.reduce((t, m) => t + (m.n || 1), 0), "card")}</div>${all.length ? `<div><b>${money(was)}</b> ${sinceThen(was, now)}</div>` : ""}${
       late ? `<div class="s">${late.toLocaleString()} had no price yet, counted at ${late === 1 ? "its" : "their"} first.</div>` : ""}${flat ? `<div class="s">${flat.toLocaleString()} with no past prices, counted at today's.</div>` : ""}</div>
       <button class="btn" data-then-off>Back to today</button>`;
   }
-  for (const id of ["#setgraph", "#wishgraph"]) if ($(id) && !PRESS.on) graphRest($(id));
+  if (!PRESS.on) for (const el of document.querySelectorAll(LISTS)) graphRest(el);
 }
 // the graph over a list of cards. One too short to draw has no dates to go to
 function drawListGraph(el, title, past, note) {
@@ -2093,9 +2111,10 @@ async function drawColGraph(mine, h) {
   const box = document.createElement("div");
   box.className = "graph";
   if (pick && colLine === "days") drawGraph(box, "Value day by day", days, "What it was worth each day you opened Cardex, with the cards you had then.");
-  else if (past) drawGraph(box, "Value over time", past.pts, `What the ${plural(items.length, "card")} here now ${items.length === 1 ? "was" : "were"} worth.${flatNote(past, items.length)}`);
+  else if (past) box.id = "colline", drawListGraph(box, "Value over time", past, `What the ${plural(items.length, "card")} here now ${items.length === 1 ? "was" : "were"} worth.${flatNote(past, items.length)}`);
   else box.innerHTML = `<div class="note">Couldn't load past prices. Check your connection.</div>`;
   el.className = ""; el.innerHTML = pick; el.append(box);
+  if (!box.id) { CUR.past = null; CUR.then = ""; showThen(); }      // no dates here for the cards to go to
   for (const b of el.querySelectorAll("[data-gline]")) b.onclick = () => { colLine = b.dataset.gline; drawColGraph(mine, h); };
 }
 // the bar over the tabs while picking cards
