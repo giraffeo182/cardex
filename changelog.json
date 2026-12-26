@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.48.0",
+      "date": "2026-12-26",
+      "title": "No more check marks",
+      "notes": [
+        "The check mark is gone from the corner of cards you have, everywhere in Cardex. If you have more than one, it still says ×2 or however many, and cards you don't have still have the + to add them."
+      ]
+    },
+    {
       "version": "2.47.0",
       "date": "2026-12-26",
       "title": "Less text around your total",

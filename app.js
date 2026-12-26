@@ -1428,6 +1428,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && filterOpen
 const langsOf = c => c.x?.l || ["Japanese"];
 // cond: the condition picked on the Scan page, what + adds it as
 // move: how its price has changed, when that's what the list is sorted by
+// in its corner: + to add it, ×2 when you have two, and nothing when you have one
 function tile(c, sub, fin, gr, cond = "NM", move = null) {
   const mine = copiesHere(c), q = mine.length, col = CUR.kind === "col" && q;
   const as = cond !== "NM" && !gr ? condPrice(c, cond, undefined, fin) : null;
@@ -1435,8 +1436,8 @@ function tile(c, sub, fin, gr, cond = "NM", move = null) {
   const conds = col ? [...new Set(mine.map(x => x.gr ? gradeName(x.gr) : x.cond))].filter(k => k !== "NM") : [];
   const fins = col ? [...new Set(mine.map(x => finOf(c, x.fin)))].filter(Boolean).map(k => FIN[k][1]) : [];
   return `<button class="card ${q ? "mine" : ""} ${SEL.on && SEL.ids.has(c.i) ? "picked" : ""}" data-i="${c.i}"><div class="art"><img src="${esc(pic(c))}" alt="" loading="lazy" decoding="async">${stampOn(c, col ? (mine.every(x => x.fin === mine[0].fin) ? mine[0].fin : "") : fin)}
-      ${gr ? `<span class="graded">${esc(gradeName(gr))}</span><span class="own ${hasSlab(c, gr) ? "on" : ""}" aria-label="${hasSlab(c, gr) ? "You have this slab" : `Add ${esc(gradeName(gr))} to collection`}">${hasSlab(c, gr) ? ICON.check : ICON.plus}</span>`
-        : `<span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span>${as && (!q || mine.some(x => !x.gr && x.cond === cond)) ? `<span class="graded">${condName(cond)}</span>` : ""}`}</div>
+      ${gr ? `<span class="graded">${esc(gradeName(gr))}</span>${hasSlab(c, gr) ? "" : `<span class="own" aria-label="Add ${esc(gradeName(gr))} to collection">${ICON.plus}</span>`}`
+        : `${q > 1 ? `<span class="own on" aria-label="You have ${q}">×${q}</span>` : q ? "" : `<span class="own" aria-label="Add to collection">${ICON.plus}</span>`}${as && (!q || mine.some(x => !x.gr && x.cond === cond)) ? `<span class="graded">${condName(cond)}</span>` : ""}`}</div>
     <div class="nm">${esc(c.name)}</div>
     <div class="meta"><span>${esc([c.num, ...fins, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && (c.p != null || (col && worth(c, mine))) ? "~" : ""}${money(as ? as.p : col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : finOf(c, fin) ? condPrice(c, "NM", undefined, fin).p : c.p)}</span></div>
     <div class="sub">${esc(c.x && CUR.kind !== "set" ? `${c.x.l.length > 1 ? c.set.ww : c.x.l[0]} · ${sub.replace(/ \([^)]*\)$/, "")}` : sub)}</div>${move ? `<div class="chg ${move.now > move.was ? "up" : "down"}">${signed(move.now - move.was)} <span>${pctOf(move)}</span></div>` : ""}</button>`;
