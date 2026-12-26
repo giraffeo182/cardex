@@ -6,7 +6,8 @@
  * background.
  *
  * Pages live in the address's #: #/sets, #/set/<slug>, #/dex, #/mon/<number>
- * (and /cameos, /prints, /japan), #/scan, #/search, #/col, and ?c=<TCGplayer id> for a
+ * (and /cameos, /prints, /japan), #/movers, #/scan, #/search, #/col,
+ * #/wish/<id>, and ?c=<TCGplayer id> for a
  * card's close-up, so the phone's back button does what you'd expect.
  *
  * The collection is kept on the phone and nowhere else: see "collection". The
@@ -52,6 +53,7 @@ const ICON = {
   prev: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>`,
   next: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  star: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg>`,
   check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
 };
 
@@ -71,14 +73,18 @@ const SORTS = {
   mon: [["new", "Newest first"], ["num", "Oldest first"], ["pd", "Price: high to low"], ["pa", "Price: low to high"]],
   only: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["name", "Name"]],
   search: [["pd", "Price: high to low"], ["pa", "Price: low to high"], ["num", "Newest sets first"], ["new", "Oldest sets first"], ["name", "Name"]],
+  wish: [["add", "Recently added"], ["pd", "Price: high to low"], ["pa", "Price: low to high"], ["set", "Set"], ["name", "Name"]],
+  movers: [],
   col: [["vd", "Value: high to low"], ["add", "Recently added"], ["pd", "Price: high to low"], ["set", "Set"], ["name", "Name"]],
 };
+// and by how much the price has changed, on every list: see "gains and drops"
+const MOVES = [["gp", "Gainers, %"], ["gd", "Gainers, $"], ["fp", "Fallers, %"], ["fd", "Fallers, $"]];
 // Variants (Poké Ball patterns, staff stamps...), reprints from Prize Packs
 // and the like, and not-tournament-legal cards (World Championship decks):
 // hidden unless switched on, remembered between visits
 // hidden too in Search: the cards that aren't in English ("japan" from when
 // they were all Japanese; so is the /japan in a Pokémon's address)
-const OPT = Object.assign({variants: false, reprints: false, ntl: false, japan: false}, store.get("opts", {}));
+const OPT = Object.assign({variants: false, reprints: false, ntl: false, japan: false, rare: false}, store.get("opts", {}));
 
 /* ================================================================ data */
 let D = null;
@@ -237,7 +243,7 @@ async function dataFile(url, wait = PATIENCE, onSaved) {
   finally { clearTimeout(t); }
 }
 function forgetConds() {
-  COND.clear(); COND.of.clear(); CV.clear(); HIST.clear();
+  COND.clear(); COND.of.clear(); CV.clear(); HIST.clear(); MV.rows = null;
   const c = sheetCard;
   if (c) condFor(c).then(p => { if (sheetCard === c) showConds(c, p); });
 }
@@ -258,6 +264,50 @@ function condFor(c, wait) {
   return setFile(COND, "cond", c.set.slug, wait).then(m => { if (m) { CV.set(c.id, m[c.id]?.v || {}); COND.of.set(c.id, m[c.id] || {}); } return m && (m[c.id] || {}); });
 }
 
+/* ================================================================ gains and drops */
+// moves.json has what every card was worth a week, a month... ago
+// (build_dex.py), fetched the first time a list is sorted by it.
+// rows: card id -> [where its prices start, the letters of its versions]
+const MV = {rows: null, doc: null, busy: null};
+const MOVE_SPANS = [["1W", "1 week"], ["1M", "1 month"], ["3M", "3 months"], ["6M", "6 months"], ["1Y", "1 year"], ["All", "Since 2024"]];
+const MOVE_MIN = [0, 1, 5, 20, 100];
+const moveSpan = () => { const k = store.get("moveSpan", "1M"); return MOVE_SPANS.some(([x]) => x === k) ? k : "1M"; };
+const moveMin = kind => { const v = store.get("moveMin." + kind, /movers|search/.test(kind) ? 5 : 0); return MOVE_MIN.includes(v) ? v : 0; };
+const loadMoves = () => MV.busy ||= (async () => {
+  try {
+    const buf = await dataFile(DATA + "moves.json"), doc = buf ? JSON.parse(new TextDecoder().decode(buf)) : {}, rows = new Map();
+    for (let i = 0, id = 0, n = 0; i < (doc.c?.length || 0); i += 2) {
+      const letters = doc.k[doc.c[i + 1]];
+      rows.set(id += doc.c[i], [n, letters]);
+      n += letters.length || 1;
+    }
+    if (rows.size) { MV.doc = doc; MV.rows = rows; }
+  } catch {}
+  MV.busy = null;
+})();
+// what a version of a card was worth then and is now, Near Mint: {was, now, late:
+// it had no price that day, so was is its first one after, rare: too few sell to go by}.
+// null when that can't be said
+function moved(c, fin, key) {
+  const at = MV.rows?.get(c.id);
+  if (!at || c.k > 0) return null;
+  const k = finOf(c, fin) || c.fin?.[0][0] || "", j = at[1] ? at[1].indexOf(k) : 0, was = j < 0 || (!at[1] && finOf(c, fin)) ? 0 : MV.doc.p[key][at[0] + j];
+  const now = finOf(c, fin) ? c.fin.find(([x]) => x === k)[1] : c.p;
+  return was && now ? {was: Math.abs(was), now, late: was < 0, rare: MV.doc.s[at[0] + j] !== "1"} : null;
+}
+// the same for the copies of a card you have, all together, each in its condition.
+// Slabs have no past prices
+function movedCopies(c, copies, key) {
+  let was = 0, now = 0, late = false, rare = true;
+  for (const x of copies) {
+    const m = !x.gr && moved(c, x.fin, key), p = m && copyPrice(c, x).p;
+    if (!p) continue;
+    now += p; was += p * m.was / m.now; late ||= m.late; rare &&= m.rare;
+  }
+  return was ? {was, now, late, rare} : null;
+}
+const pctOf = m => { const v = (m.now / m.was - 1) * 100, a = Math.abs(v); return `${v > 0 ? "+" : "−"}${a < 10 || (v < 0 && a > 99) ? a.toFixed(1) : Math.round(a).toLocaleString()}%`; };
+
 /* ================================================================ routing */
 // MEM: what each page looked like (scroll, how many cards drawn, filters) so
 // coming back to it puts it back; following a link into a page starts it fresh
@@ -268,7 +318,7 @@ let forward = false, sheetPushed = false;
 function parseHash() {
   const [path, qs] = (location.hash.slice(1) || "/sets").split("?");
   const parts = path.split("/").filter(Boolean);
-  const kind = ["sets", "set", "dex", "mon", "scan", "search", "col", "about", "only"].includes(parts[0]) ? parts[0] : "sets";
+  const kind = ["sets", "set", "dex", "mon", "scan", "search", "col", "about", "only", "movers", "wish"].includes(parts[0]) ? parts[0] : "sets";
   return {path: "/" + (parts.length ? parts.join("/") : "sets"), kind, arg: parts[1] ? decodeURIComponent(parts[1]) : null, sub: parts[2] || "",
           card: new URLSearchParams(qs || "").get("c")};
 }
@@ -301,9 +351,9 @@ function draw(r) {
   CUR.progress = null; CUR.tile = null; CUR.ver = null; main.onclick = null;
   clearTimeout(TAP.t); TAP.t = 0; TAP.i = -1;
   if (CUR.io) CUR.io.disconnect();
-  const tab = {set: "sets", only: "sets", mon: "dex"}[r.kind] || r.kind;
+  const tab = {set: "sets", only: "sets", movers: "sets", mon: "dex", wish: "col"}[r.kind] || r.kind;
   for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === tab);
-  $("#back").classList.toggle("hidden", !["set", "mon", "about", "only"].includes(r.kind));
+  $("#back").classList.toggle("hidden", !["set", "mon", "about", "only", "movers", "wish"].includes(r.kind));
   $("#info").classList.toggle("hidden", r.kind === "about");
   if (r.kind !== "col") endSelect();
   if (r.kind !== "scan") stopCamera();
@@ -312,6 +362,8 @@ function draw(r) {
   else if (r.kind === "about") viewAbout();
   else if (r.kind === "mon") viewMon(+r.arg, r.sub);
   else if (r.kind === "only") viewOnly();
+  else if (r.kind === "movers") viewMovers();
+  else if (r.kind === "wish") viewWish(r.arg);
   else if (r.kind === "scan") viewScan();
   else if (r.kind === "dex") viewDex();
   else if (r.kind === "search") viewSearch();
@@ -339,7 +391,7 @@ document.addEventListener("click", e => {
 });
 $("#back").onclick = () => {
   if (CUR.from) history.back();
-  else location.replace(CUR.kind === "mon" ? "#/dex" : "#/sets");
+  else location.replace(CUR.kind === "mon" ? "#/dex" : CUR.kind === "wish" ? "#/col" : "#/sets");
 };
 
 /* ================================================================ sets */
@@ -349,7 +401,7 @@ function viewSets() {
   const n = D.cards.length, at = D.raw.prices || D.raw.catalog;
   setTitle("Cardex", `${n.toLocaleString()} cards · ${D.sets.length} sets${at ? " · prices " + day(at) : ""}`);
   const f = CUR.f = MEM.get(CUR.path)?.f || {q: ""};
-  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}</div></div>${priceBar()}<div id="onlylink"></div><div id="sets"></div>`;
+  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}</div></div>${priceBar()}<div id="moverslink"></div><div id="onlylink"></div><div id="sets"></div>`;
   const list = $("#sets");
   const tile = s => `<a class="stile" href="#/set/${esc(s.slug)}">
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
@@ -358,6 +410,8 @@ function viewSets() {
   const only = D.cards.filter(c => c.only).length;
   const fill = () => {
     const words = fold(f.q).split(/\s+/).filter(Boolean);
+    $("#moverslink").innerHTML = words.every(w => fold("Gainers and fallers biggest price movers drops growers falling").includes(w))
+      ? `<a class="panel golink" href="#/movers"><span><b>Gainers and fallers</b><span class="muted">The biggest price changes, for all cards or one era</span></span>${ICON.next}</a>` : "";
     $("#onlylink").innerHTML = only && words.every(w => fold("Language exclusives Japanese Chinese Korean only in other languages").includes(w))
       ? `<a class="panel golink" href="#/only"><span><b>Language exclusives</b><span class="muted">${only.toLocaleString()} cards never printed in English</span></span>${ICON.next}</a>` : "";
     const ok = s => words.every(w => fold(`${s.name} ${s.code || ""} ${s.era}`).includes(w));
@@ -527,7 +581,7 @@ async function tryFetch(url, opts) {
     return {status: r.status, buf: r.ok ? await r.arrayBuffer() : null, type: r.headers.get("content-type")};
   } catch (e) { if (n === 3) throw e; await pause(1500 * (n + 1)); }
 }
-const saveData = quiet => offJob("data", D.sets.length + 64 + 2, 0, async job => {
+const saveData = quiet => offJob("data", D.sets.length + 64 + 3, 0, async job => {
   const cache = await openCache(), prices = D.raw.prices, scans = scanRev();
   if (!cache) throw {say: "This browser won't let Cardex save files."};
   const get = async url => {
@@ -543,6 +597,7 @@ const saveData = quiet => offJob("data", D.sets.length + 64 + 2, 0, async job =>
   };
   const sets = [...D.sets].sort((a, b) => !!a.jp - !!b.jp).map(s => s.slug);
   const work = [async () => { if (await keep("scan2.bin")) store.set("scanCards", scans); },
+    () => keep("moves.json"),
     async () => { for (const f of ["signed.bin", ...new Set([...UNSTAMP.values()].map(([slug]) => `stamped/un-${slug}.webp`))]) await get(f); },   // sw.js keeps these
     ...Array.from({length: 64}, (_, n) => () => keep(`stamps/${n}.bin`)),
     ...sets.map(g => async () => {
@@ -761,6 +816,11 @@ function viewOnly() {
   setTitle("Language exclusives", "Never printed in English");
   cardList({base: D.cards.filter(c => c.only), kind: "only", placeholder: "Search language exclusives", showSet: () => true, langs: true, progress: true});
 }
+// every card there is, by how much its price has changed; or one era's
+function viewMovers() {
+  setTitle("Gainers and fallers", "The biggest price changes");
+  cardList({base: D.cards.filter(c => !c.x), kind: "movers", placeholder: "Name, set, artist…", showSet: () => true, eras: true, empty: ""});
+}
 // one of every card in the set: the ones the Variants, Reprints and Not legal
 // buttons let in
 let setLine = null;
@@ -848,13 +908,14 @@ function viewSearch() {
   if (!input.value && !matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
-function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false}) {
-  const sorts = SORTS[kind];
+function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = false, empty = "No cards match.", filters = true, progress = false, subOf = null, langs = false, eras = false, wish = null}) {
+  const sorts = [...SORTS[kind], ...MOVES], every = base, world = search || eras;
   const f = CUR.f = MEM.get(CUR.path)?.f || {q: search ? searchText : "", off: [], rar: [], own: "",
     sort: sorts.some(([v]) => v === store.get("sort." + kind)) ? store.get("sort." + kind) : sorts[0][0]};
+  const option = ([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`;
   main.innerHTML = `${hero}<div class="tools">
-      <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${sorts.map(([v, t]) =>
-        `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div class="row">${searchBox(placeholder, f.q)}<select class="sort" aria-label="Sort">${SORTS[kind].map(option).join("")}<optgroup label="Price change">${MOVES.map(option).join("")}</optgroup></select></div>
+      <div class="chips small hidden" id="moves"></div>${eras ? `<div class="chips" id="eras"></div>` : ""}
       <div class="chips small hidden" id="read"></div><div class="chips hidden" id="langs"></div><div class="chips" id="rar"></div><div class="chips small" id="opts"></div></div>
     <div class="mons hidden" id="monhits"></div><div class="have hidden" id="have"></div><div class="count" id="count"></div><div class="grid" id="grid"></div><div class="more" id="more"></div>`;
   const rep = isRep || (c => c.of >= 0);
@@ -874,6 +935,19 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   };
   CUR.progress = progressLine;
   const update = () => {
+    // by how much the price has changed: the file with the past ones comes first
+    const move = MOVES.some(([k]) => k === f.sort) && f.sort, key = moveSpan(), least = moveMin(kind);
+    if (move && !MV.rows) loadMoves().then(() => { if (CUR.update === update && MV.rows) update(); else if (CUR.update === update) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">Couldn't load past prices. Check your connection.<br><br><button class="btn" data-moves-again>Try again</button></div>`; });
+    const past = move && MV.rows ? MV.doc.d?.[key] : null;
+    $("#moves").innerHTML = move ? MOVE_SPANS.map(([k, t]) => `<button class="chip ${k === key ? "on" : ""}" data-move="${k}" aria-label="${t}">${k}</button>`).join("")
+      + `<select class="chip" data-move-min aria-label="Least a card is worth">${MOVE_MIN.map(v => `<option value="${v}" ${v === least ? "selected" : ""}>${v ? `$${v} and up` : "Any price"}</option>`).join("")}</select>` : "";
+    $("#moves").classList.toggle("hidden", !move);
+    if (eras) {
+      const all = D.eras.filter(e => e.sets.some(i => !D.sets[i].ww)).map(e => e.name);
+      if (!all.includes(f.era)) f.era = "";
+      base = f.era ? every.filter(c => c.set.era === f.era) : every;
+      $("#eras").innerHTML = ["", ...all].map(e => `<button class="chip ${f.era === e ? "on" : ""}" data-era="${esc(e)}">${esc(e || "All cards")}</button>`).join("");
+    }
     // what was typed means (search.js), and how each part of it was read:
     // tap one to have it be just a word
     const found = f.q.trim() ? Search.find(f.q, base, new Set(f.off)) : null;
@@ -881,16 +955,16 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     $("#read").innerHTML = (found?.phrases || []).map(p => `<button class="chip read ${p.on ? "on" : ""}" data-read="${esc(p.label)}" aria-pressed="${p.on}" aria-label="${p.on ? `Don't read it as ${esc(p.label)}` : `Read it as ${esc(p.label)}`}">${esc(p.label)}${p.on ? ICON.x : ICON.plus}</button>`).join("");
     $("#read").classList.toggle("hidden", !found?.phrases.length);
     // (asked for by name, like "staff", the ones that are switched off are let in)
-    const lets = k => search && !!found?.lets.includes(k);
+    const lets = k => world && !!found?.lets.includes(k);
     const okV = c => !filters || OPT.variants || !c.v || lets("V"), okN = c => !filters || OPT.ntl || !c.ntl || lets("N"), okR = c => !filters || OPT.reprints || !rep(c) || lets("R");
-    const okJ = c => !search || OPT.japan || !c.set.jp || lets("J");
+    const okJ = c => !world || OPT.japan || !!f.era || !c.set.jp || lets("J");
     const idle = search && !found && !f.rar.length;
     // the toggles and their counts, for what's here (of what's found, in Search)
     const pool = search && found ? found.list : base;
     const opts = [["variants", "Variants", pool.filter(c => c.v && okN(c) && okR(c) && okJ(c)).length],
                   ["reprints", "Reprints", pool.filter(c => rep(c) && okV(c) && okN(c) && okJ(c)).length],
                   ["ntl", "Not legal", pool.filter(c => c.ntl && okV(c) && okR(c) && okJ(c)).length],
-                  ["japan", "Other languages", search ? pool.filter(c => c.set.jp && okV(c) && okN(c) && okR(c)).length : 0]].filter(o => filters && (o[2] || (search && OPT[o[0]])));
+                  ["japan", eras ? "Japanese" : "Other languages", world && !f.era ? pool.filter(c => c.set.jp && okV(c) && okN(c) && okR(c)).length : 0]].filter(o => filters && (o[2] || (world && OPT[o[0]] && !f.era)));
     let list = tog = base.filter(c => okV(c) && okN(c) && okR(c) && okJ(c));
     if (kind === "set") drawSetGraph(tog);
     // which language, among the ones that aren't in English
@@ -917,7 +991,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
       }
     }
     // a version was asked for, like reverse holo: it's the one shown and priced
-    const ver = c => found?.fin && kind !== "col" && c.fin ? finOf(c, c.fin.map(([k]) => k).find(k => found.fin.includes(k))) : "";
+    const ver = c => wish ? finOf(c, wish.get(c).fin) : found?.fin && kind !== "col" && c.fin ? finOf(c, c.fin.map(([k]) => k).find(k => found.fin.includes(k))) : "";
     const cost = c => ver(c) ? c.fin.find(([k]) => k === ver(c))[1] : c.p;
     CUR.ver = ver;
     const counts = new Map();
@@ -929,13 +1003,32 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     $("#rar").classList.toggle("hidden", !$("#rar").innerHTML);
     if (f.rar.length) list = list.filter(c => f.rar.includes(c.r));
     if (f.own) list = list.filter(c => !!owned(c) === (f.own === "have"));
+    // the ones that went that way, by how much. Ones that hardly sell are left out
+    // till they're asked for, as one odd sale is a big change: not of yours, nor the ones you want
+    const change = new Map(), all_ = list.length;
+    let quiet = 0, unknown = 0;
+    if (move && past) {
+      const mineToo = kind === "col" || kind === "wish", up = move[0] === "g";
+      for (const c of list) {
+        const m = kind === "col" ? movedCopies(c, copiesHere(c), key) : moved(c, ver(c), key);
+        // (new since then: only where the whole list may be, like a new set's)
+        if (!m || (m.late && world)) { unknown++; continue; }
+        const d = m.now - m.was;
+        if (Math.max(m.was, m.now) < least || Math.abs(d) < .005 || d > 0 !== up) continue;
+        if (m.rare && !mineToo) { quiet++; if (!OPT.rare) continue; }
+        change.set(c, m);
+      }
+      const by = move[1] === "p" ? m => m.now / m.was : m => m.now - m.was;
+      list = [...change.keys()].sort((a, b) => (by(change.get(b)) - by(change.get(a))) * (up ? 1 : -1));
+      if (quiet) $("#moves").insertAdjacentHTML("beforeend", `<button class="chip opt ${OPT.rare ? "on" : ""}" data-opt="rare">Rarely sold<span class="n">${quiet.toLocaleString()}</span></button>`);
+    } else if (move) list = [];
     const value = new Map(kind === "col" ? list.map(c => [c, worth(c, copiesHere(c))]) : []);
     const by = {
       pd: (a, b) => (cost(b) ?? -1) - (cost(a) ?? -1),
       pa: (a, b) => (cost(a) ?? 1e9) - (cost(b) ?? 1e9),
       name: (a, b) => a.name.localeCompare(b.name) || a.i - b.i,
       vd: (a, b) => value.get(b) - value.get(a),
-      add: (a, b) => COL.order.get(a.key) - COL.order.get(b.key),
+      add: (a, b) => wish ? wish.get(a).i - wish.get(b).i : COL.order.get(a.key) - COL.order.get(b.key),
       set: (a, b) => a.set.i - b.set.i || a.i - b.i,
     }[f.sort];
     if (by) list = [...list].sort(by);
@@ -953,12 +1046,15 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
     const total = list.reduce((t, c) => t + (kind === "col" ? value.get(c) : cost(c) || 0), 0);
     const read = found && list.length ? [...found.fixed.map(([typed, w]) => `Showing <b>${esc(w)}</b> for “${esc(typed)}”.`),
       ...(found.without ? [`None are “${esc(found.without)}” too, so these are without it.`] : []), ...(hid ? [hid] : [])] : [];
-    $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · ${money(total)} total${read.map(t => `<div class="read">${t}</div>`).join("")}` : "";
+    if (move && !idle) $("#count").innerHTML = !past ? "" : `<b>${plural(n, "card")}</b> ${move[0] === "g" ? "up" : "down"} since ${esc(day(past))}${unknown ? `<div class="read">${unknown.toLocaleString()} without a price to compare ${unknown === 1 ? "isn't" : "aren't"} counted.</div>` : ""}${quiet && !OPT.rare ? `<div class="read">${quiet.toLocaleString()} that hardly ${quiet === 1 ? "sells is" : "sell are"} hidden, as one odd sale moves the price a lot. <button class="link" data-rare>Show ${quiet === 1 ? "it" : "them"}</button></div>` : ""}${read.map(t => `<div class="read">${t}</div>`).join("")}`;
+    else $("#count").innerHTML = idle ? "" : list.length ? `<b>${plural(n, "card")}</b> · ${money(total)} total${read.map(t => `<div class="read">${t}</div>`).join("")}` : "";
     progressLine();
     $("#grid").innerHTML = "";
     CUR.drawn = 0;
-    CUR.tile = c => tile(c, `${ver(c) ? `${FIN[ver(c)][1]} · ` : ""}${subOf ? subOf(c) : showSet(c) ? c.set.name : short(c.r)}`, ver(c));
+    CUR.tile = c => tile(c, `${ver(c) ? `${FIN[ver(c)][1]} · ` : ""}${subOf ? subOf(c) : showSet(c) ? c.set.name : short(c.r)}`, ver(c), null, "NM", change.get(c));
     if (idle) $("#grid").innerHTML = `<div class="subsets" id="subsets"></div>`;
+    else if (move && !past) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">Loading past prices…</div>`;
+    else if (move && !list.length && all_) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">No cards here ${move[0] === "g" ? "went up" : "went down"} since then${least ? `, among those worth $${least} or more` : ""}.</div>`;
     else if (!list.length) $("#grid").innerHTML = `<div class="empty" style="grid-column: 1 / -1">${!base.length ? empty : f.own === "need" && tog.length && tog.every(owned) ? "You have every one. Nice." : "No cards match."}</div>`;
     else drawMore();
     if (idle) drawSubsets($("#subsets"));
@@ -967,6 +1063,21 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   let t = 0;
   wireSearch(v => { f.q = v; if (search) searchText = v; clearTimeout(t); t = setTimeout(update, search ? 120 : 40); });
   $(".tools select").onchange = e => { f.sort = e.target.value; store.set("sort." + kind, f.sort); update(); window.scrollTo(0, scrollTop()); };
+  $("#moves").onclick = e => {
+    const b = e.target.closest("[data-move]"), o = e.target.closest("[data-opt]");
+    if (b) store.set("moveSpan", b.dataset.move);
+    else if (o) { OPT.rare = !OPT.rare; store.set("opts", OPT); }
+    else return;
+    update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop()));
+  };
+  $("#count").onclick = e => { if (e.target.closest("[data-rare]")) { OPT.rare = true; store.set("opts", OPT); update(); } };
+  $("#moves").onchange = e => { store.set("moveMin." + kind, +e.target.value); update(); window.scrollTo(0, Math.min(window.scrollY, scrollTop())); };
+  if (eras) $("#eras").onclick = e => {
+    const b = e.target.closest("[data-era]");
+    if (!b) return;
+    f.era = b.dataset.era; f.rar = [];
+    update(); window.scrollTo(0, 0);
+  };
   $("#read").onclick = e => {
     const b = e.target.closest("[data-read]"), l = b?.dataset.read;
     if (!b) return;
@@ -997,6 +1108,7 @@ function cardList({hero = "", base, kind, placeholder, showSet, isRep, search = 
   $("#grid").onclick = e => {
     const say = e.target.closest("[data-try]");
     if (say) { const input = $(".tools input"); input.value = say.dataset.try; input.dispatchEvent(new Event("input")); window.scrollTo(0, 0); return; }
+    if (e.target.closest("[data-moves-again]")) return update();
     const b = e.target.closest("[data-i]");
     if (!b) return;
     const c = D.cards[+b.dataset.i];
@@ -1063,7 +1175,8 @@ const scrollTop = () => { const h = $(".hero"); return h ? h.offsetHeight + ($("
 // condition; ~ marks a price that isn't TCGplayer's market one
 const langsOf = c => c.x?.l || ["Japanese"];
 // cond: the condition picked on the Scan page, what + adds it as
-function tile(c, sub, fin, gr, cond = "NM") {
+// move: how its price has changed, when that's what the list is sorted by
+function tile(c, sub, fin, gr, cond = "NM", move = null) {
   const mine = copiesHere(c), q = mine.length, col = CUR.kind === "col" && q;
   const as = cond !== "NM" && !gr ? condPrice(c, cond, undefined, fin) : null;
   const est = as ? as.est : c.k > 0 || (col && mine.some(x => copyPrice(c, x).est));
@@ -1074,7 +1187,7 @@ function tile(c, sub, fin, gr, cond = "NM") {
         : `<span class="own ${q ? "on" : ""}" aria-label="${q ? `You have ${q}` : "Add to collection"}">${q > 1 ? "×" + q : q ? ICON.check : ICON.plus}</span>${as && (!q || mine.some(x => !x.gr && x.cond === cond)) ? `<span class="graded">${condName(cond)}</span>` : ""}`}</div>
     <div class="nm">${esc(c.name)}</div>
     <div class="meta"><span>${esc([c.num, ...fins, ...conds].filter(Boolean).join(" · "))}</span><span class="pr">${est && (c.p != null || (col && worth(c, mine))) ? "~" : ""}${money(as ? as.p : col ? (c.p == null && !worth(c, mine) ? null : worth(c, mine)) : finOf(c, fin) ? condPrice(c, "NM", undefined, fin).p : c.p)}</span></div>
-    <div class="sub">${esc(c.x && CUR.kind !== "set" ? `${c.x.l.length > 1 ? c.set.ww : c.x.l[0]} · ${sub.replace(/ \([^)]*\)$/, "")}` : sub)}</div></button>`;
+    <div class="sub">${esc(c.x && CUR.kind !== "set" ? `${c.x.l.length > 1 ? c.set.ww : c.x.l[0]} · ${sub.replace(/ \([^)]*\)$/, "")}` : sub)}</div>${move ? `<div class="chg ${move.now > move.was ? "up" : "down"}">${signed(move.now - move.was)} <span>${pctOf(move)}</span></div>` : ""}</button>`;
 }
 const PAGE = 60;
 function drawMore() {
@@ -1110,6 +1223,9 @@ function stickyShadow() {
 // not entered), its condition, its version (a letter of FIN, "" for the card's
 // usual one), the portfolios it's in, and its grade if it's a slab. A copy can be in
 // any number of portfolios and still counts once in the whole collection.
+// "wishes": [{"id", "name", "cards": [{"key", "fin", "at", "p"}]}]: the wishlists,
+// cards you don't have (or not yet), so they never count in the collection. A card
+// is on one once, in one version; at and p: when it went on and its price then.
 // prices: your own price for a card TCGplayer has none for.
 const MAX_COPIES = 999;                      // of one card
 const CONDS = [["NM", "Near Mint"], ["LP", "Lightly Played"], ["MP", "Moderately Played"], ["HP", "Heavily Played"], ["DMG", "Damaged"]];
@@ -1162,7 +1278,9 @@ function readCollection(doc) {
   for (const e of cards) for (const x of e.copies) x.pf = x.pf.filter(id => known.has(id));
   const prices = {};
   for (const [k, v] of Object.entries(doc.prices || {})) if (+v > 0) prices[k] = +v;
-  return {v: 2, cards, portfolios, prices};
+  const wishes = (Array.isArray(doc.wishes) ? doc.wishes : []).filter(l => l && l.id && l.name).map(l => ({id: String(l.id), name: String(l.name),
+    cards: [...new Map((Array.isArray(l.cards) ? l.cards : []).filter(e => e && e.key).map(e => [String(e.key), {key: String(e.key), fin: FIN[e.fin] ? String(e.fin) : "", at: String(e.at || ""), p: +e.p > 0 ? +e.p : null}])).values()]}));
+  return {v: 2, cards, portfolios, prices, wishes};
 }
 const COL = {data: null, map: new Map(), order: new Map(), pf: null};
 {
@@ -1242,7 +1360,7 @@ function colChanged(cards, typing) {
     }
     else $("#ownbox").innerHTML = ownBox(sheetCard);
   }
-  if (CUR.kind === "col") { clearTimeout(colRedraw); colRedraw = setTimeout(rerender, sheetCard ? 0 : 250); }
+  if (CUR.kind === "col" || CUR.kind === "wish") { clearTimeout(colRedraw); colRedraw = setTimeout(rerender, sheetCard ? 0 : 250); }
 }
 
 /* ---- a price for each condition */
@@ -1590,7 +1708,8 @@ function viewCol() {
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
       <div class="sbody"><div class="hline"><b>${esc(s.name)}</b><span>${n} / ${of}</span></div><div class="meter"><i style="width:${(n / of * 100).toFixed(1)}%"></i></div></div></a>`;
   const tabs = `<div class="chips pfs" id="pfs"><button class="chip ${pf ? "" : "on"}" data-pf="">All cards</button>${COL.data.portfolios.map(p =>
-      `<button class="chip ${p.id === pf ? "on" : ""}" data-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-pf-new>+ Portfolio</button></div>`;
+      `<button class="chip ${p.id === pf ? "on" : ""}" data-pf="${esc(p.id)}">${esc(p.name)}</button>`).join("")}<button class="chip" data-pf-new>+ Portfolio</button></div>
+    <div class="chips pfs wls"><span>Wishlists</span>${COL.data.wishes.map(l => `<a class="chip" href="#/wish/${esc(l.id)}">${esc(l.name)}<span class="n">${l.cards.length.toLocaleString()}</span></a>`).join("")}<button class="chip" data-wish-new>+ Wishlist</button></div>`;
   const linked = pf === CC_PF && ccKey();
   const tools = here ? `<div class="links pftools"><button class="btn" data-pf-rename>Rename</button>${linked ? "" : `<button class="btn" data-pf-delete>Delete portfolio</button>`}</div>` : "";
   const none = linked ? `<div class="empty">Nothing in Card Counter right now.<br>Cards you add there show up here.</div>${tools}` : here ? `<div class="empty">Nothing in ${esc(here.name)} yet.<br>Cards you add anywhere in Cardex go in here while it's the one open.<br>${COL.data.cards.length ? `To put in cards you already have, go to <b>All cards</b> and tap <b>Select</b>.` : ""}</div>${tools}`
@@ -1699,6 +1818,102 @@ document.addEventListener("click", e => {
   }
   if (hit("[data-backup]")) return saveBackup();
   if (hit("[data-restore]")) return $("#restore").click();
+});
+
+/* ---- wishlists: cards you don't have */
+const wishlist = id => COL.data.wishes.find(l => l.id === id) || null;
+const wishPrice = (c, fin) => condPrice(c, "NM", undefined, fin).p;
+function newWishlist(name) {
+  name = (name || prompt("Name the wishlist, like Grails or Card show") || "").trim().slice(0, 40);
+  if (!name) return null;
+  const same = COL.data.wishes.find(l => l.name.toLowerCase() === name.toLowerCase());
+  if (same) { toast(`You already have ${same.name}`); return same.id; }
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  COL.data.wishes.push({id, name, cards: []});
+  colPersist();
+  navigator.storage?.persist?.().catch(() => {});
+  return id;
+}
+function setWishes(l, cards) {
+  l.cards = cards;
+  colPersist();
+  if (sheetCard) $("#wishbox").innerHTML = wishBox(sheetCard);
+  if (CUR.kind === "wish") rerender();
+}
+// on the list, or off it when it's there already; another version takes its place
+function wish(c, id, fin) {
+  const l = wishlist(id), was = l.cards, had = was.find(e => e.key === c.key), e = {key: c.key, fin: finOf(c, fin), at: new Date().toISOString().slice(0, 10), p: wishPrice(c, fin)};
+  const off = had && finOf(c, had.fin) === e.fin;
+  setWishes(l, off ? was.filter(x => x !== had) : had ? was.map(x => x === had ? e : x) : [e, ...was]);
+  toast(off ? `Took ${c.name} off ${l.name}` : had ? `${l.name} has the ${FIN[e.fin || c.fin[0][0]][1]} now` : `Put ${c.name} on ${l.name}`, () => setWishes(l, was));
+}
+// in a card's close-up: the lists, lit when this version's on them
+function wishBox(c) {
+  if (!COL.data.wishes.length) return `<button class="btn wide" data-wish="first">${ICON.star} Add to wishlist</button>`;
+  return `<div class="wishrow"><span>${ICON.star} Wishlists</span><div class="chips small">${COL.data.wishes.map(l => {
+    const e = l.cards.find(x => x.key === c.key), on = e && finOf(c, e.fin) === sheetFin;
+    return `<button class="chip opt ${on ? "on" : ""}" aria-pressed="${!!on}" data-wish="${esc(l.id)}">${esc(l.name)}${e && !on ? `<span class="n">has ${FIN[finOf(c, e.fin) || c.fin[0][0]][1]}</span>` : ""}</button>`;
+  }).join("")}<button class="chip" data-wish="+">+ Wishlist</button></div></div>`;
+}
+function viewWish(id) {
+  const l = wishlist(id);
+  if (!l) return location.replace("#/col");
+  const all = l.cards.map((e, i) => ({...e, i, c: D.byKey.get(e.key)})), here = all.filter(x => x.c), of = new Map(here.map(x => [x.c, x]));
+  let cost = 0, left = 0, was = 0, then = 0, since = 0, top = null;
+  for (const {c, fin, p} of here) {
+    const v = wishPrice(c, fin) || 0;
+    cost += v;
+    if (!owned(c)) left += v;
+    if (p && v) { was += p; then += v; since++; }
+    if (!top || v > top.v) top = {v, name: c.name};
+  }
+  const have = here.filter(x => owned(x.c)), up = then - was;
+  setTitle(l.name, `Wishlist · ${plural(here.length, "card")}`);
+  const tools = `<div class="links pftools">${have.length ? `<button class="btn" data-wish-got>Take off the ${have.length === 1 ? "one" : have.length.toLocaleString()} you have</button>` : ""}<button class="btn" data-wish-rename>Rename</button><button class="btn" data-wish-delete>Delete wishlist</button></div>`;
+  const hero = !here.length ? `<div class="empty">Nothing on ${esc(l.name)} yet.<br>Open any card and tap <b>${esc(l.name)}</b> under Wishlists.</div>${tools}` : `
+    <div class="total"><div class="k">${esc(l.name)}</div><div class="v">${money(cost)}</div>
+      <div class="sub">${here.length === 1 ? "What it costs" : `What all ${here.length.toLocaleString()} cost`}, Near Mint · prices ${esc(day(D.raw.prices))}</div></div>
+    <div class="graph" id="wishgraph"></div>
+    <div class="stats">
+      <div class="stat"><div class="k">Left to buy</div><div class="v">${money(left)}</div><div class="s">${plural(here.length - have.length, "card")} you don't have</div></div>
+      <div class="stat"><div class="k">Since you added them</div><div class="v ${up > .004 ? "up" : up < -.004 ? "down" : ""}">${since ? signed(up) : "—"}</div><div class="s">${since ? `were ${money(was)}` : "No prices yet"}</div></div>
+      <div class="stat"><div class="k">Top card</div><div class="v">${money(top.v || null)}</div><div class="s">${esc(top.name)}</div></div>
+      <div class="stat"><div class="k">You have</div><div class="v">${have.length.toLocaleString()} of ${here.length.toLocaleString()}</div><div class="s">in your collection</div></div>
+    </div>
+    ${all.length > here.length ? `<div class="note pad">${plural(all.length - here.length, "card")} on it ${all.length - here.length === 1 ? "isn't" : "aren't"} in the catalog any more.</div>` : ""}
+    ${tools}`;
+  cardList({hero, base: here.map(x => x.c), kind: "wish", wish: of, placeholder: `Search ${l.name}`, showSet: () => true, filters: false, progress: true, empty: ""});
+  if (!here.length) for (const q of ["#count", "#grid", ".tools", "#have"]) $(q)?.classList.add("hidden");
+  else pastValue(here.map(x => ({c: x.c, fin: x.fin}))).then(past => {
+    const el = $("#wishgraph");
+    if (el && past && CUR.kind === "wish" && CUR.path === "/wish/" + id) drawGraph(el, "Cost over time", past.pts, `What the ${plural(here.length, "card")} on it now ${here.length === 1 ? "was" : "were"} worth.${flatNote(past, here.length)}`);
+  });
+}
+document.addEventListener("click", e => {
+  const hit = s => e.target.closest(s), l = CUR.kind === "wish" ? wishlist(parseHash().arg) : null;
+  const b = hit("[data-wish]");
+  if (b && sheetCard) {
+    const to = b.dataset.wish, id = to === "first" ? newWishlist("Wishlist") : to === "+" ? newWishlist() : to;
+    if (!id) return;
+    // (a name that's taken: it may be on that one already, and this isn't to take it off)
+    if (to === "+" && wishlist(id).cards.some(x => x.key === sheetCard.key)) return;
+    return wish(sheetCard, id, sheetFin);
+  }
+  if (hit("[data-wish-new]")) { const id = newWishlist(); if (id) { forward = true; location.hash = `#/wish/${id}`; } return; }
+  if (!l) return;
+  if (hit("[data-wish-rename]")) {
+    const name = (prompt("New name", l.name) || "").trim().slice(0, 40);
+    if (name) { l.name = name; colPersist(); rerender(); }
+  } else if (hit("[data-wish-delete]")) {
+    if (l.cards.length && !confirm(`Delete the wishlist ${l.name} and the ${plural(l.cards.length, "card")} on it?`)) return;
+    COL.data.wishes = COL.data.wishes.filter(x => x !== l);
+    colPersist();
+    location.replace("#/col");
+  } else if (hit("[data-wish-got]")) {
+    const was = l.cards, next = was.filter(x => !COL.map.has(x.key));
+    setWishes(l, next);
+    toast(`Took ${plural(was.length - next.length, "card")} off ${l.name}`, () => setWishes(l, was));
+  }
 });
 
 /* ---- the dashboard's Card Counter */
@@ -1828,7 +2043,7 @@ document.addEventListener("click", e => {
 /* ---- a copy of the collection to keep somewhere else */
 const backupPanel = () => `<div class="panel"><div><b>Saved on this phone</b></div>
     <div class="muted">${store.get("backupAt", null) ? `Last backed up ${esc(day(store.get("backupAt")))}. ` : ""}Your collection is only on this phone. Save a backup file now and then so you can bring it back on a new one.</div>
-    <div class="links">${COL.data.cards.length ? `<button class="btn" data-backup>Save a backup</button>` : ""}<button class="btn" data-restore>Restore one</button></div>
+    <div class="links">${COL.data.cards.length || COL.data.wishes.length ? `<button class="btn" data-backup>Save a backup</button>` : ""}<button class="btn" data-restore>Restore one</button></div>
     <input type="file" id="restore" accept=".json,application/json" class="hidden"></div>`;
 async function saveBackup() {
   const today = new Date().toISOString().slice(0, 10);
@@ -1849,8 +2064,9 @@ document.addEventListener("change", async e => {
   try {
     const doc = JSON.parse(await e.target.files[0].text());
     if (!Array.isArray(doc.cards)) throw new Error("it isn't a Cardex backup");
-    const next = readCollection(doc);
-    if (COL.data.cards.length && !confirm(`Replace the ${plural(COL.data.cards.length, "card")} here with the ${plural(next.cards.length, "card")} in this backup?`)) return;
+    const next = readCollection(doc), lists = COL.data.wishes.length && Array.isArray(doc.wishes);
+    if (!Array.isArray(doc.wishes)) next.wishes = COL.data.wishes;      // from before there were any: it says nothing of them
+    if ((COL.data.cards.length || lists) && !confirm(`Replace the ${plural(COL.data.cards.length, "card")} here with the ${plural(next.cards.length, "card")} in this backup?${lists ? " Your wishlists are replaced too." : ""}`)) return;
     store.set("col.replaced", COL.data);
     COL.data = next;
     colIndex(); colPersist(); applyMyPrices();
@@ -2786,6 +3002,7 @@ function drawSheet(c) {
         ${c.x ? `<div class="note">Only printed in ${esc(new Intl.ListFormat("en").format(c.x.l))}</div>` : s.jp ? `<div class="note">${c.only ? "Japanese. Never printed in English" : "Japanese"}</div>` : ""}
         <div id="price">${priceBox(c)}</div>
         <div id="ownbox">${ownBox(c)}</div>
+        <div id="wishbox">${wishBox(c)}</div>
         <div class="graph" id="cardgraph"></div>
         <div id="sales"></div>
         <div id="conds"><div class="note">Loading sales and prices by condition…</div></div>
@@ -2855,6 +3072,7 @@ function drawPicked(c) {
   $("#stamp").innerHTML = stampOn(c, sheetFin);
   $("#drawn").innerHTML = drawnNote(c);
   $("#price").innerHTML = priceBox(c);
+  $("#wishbox").innerHTML = wishBox(c);
   $("#sales").innerHTML = salesBox(c, COND.of.get(c.id));
   drawCardGraph(c);
   if ($("#tcg")) $("#tcg").href = tcgUrl(c);

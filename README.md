@@ -1,6 +1,6 @@
 # Cardex
 
-A light, fast Pokémon card dex for the phone. Browse every set or every Pokémon, filter by rarity, sort by price, search every card, and open any card for a big picture, its last sales, the sales its market price comes from, what sellers are asking, its prices by condition and a graph of its price since 2024. Sets, your collection and its portfolios have a graph of their value too. A copy can be a graded slab, valued at what those sell for ([PokeInvest](https://www.pokeinvest.io), asked for by the phone with your own free key).
+A light, fast Pokémon card dex for the phone. Browse every set or every Pokémon, filter by rarity, sort by price, search every card, and open any card for a big picture, its last sales, the sales its market price comes from, what sellers are asking, its prices by condition and a graph of its price since 2024. Sets, your collection and its portfolios have a graph of their value too. Any list can be sorted by the biggest gainers and fallers, and wishlists hold the cards you don't own. A copy can be a graded slab, valued at what those sell for ([PokeInvest](https://www.pokeinvest.io), asked for by the phone with your own free key).
 
 Add it to your home screen (Share → Add to Home Screen on iPhone, or Install app on Android) and it opens full screen like an app.
 
@@ -19,7 +19,7 @@ Add it to your home screen (Share → Add to Home Screen on iPhone, or Install a
 - `sw.js`: keeps the app on the phone so it opens instantly and offline, and shows the saved card pictures
 - `pics.js`: the pictures saved on the phone (cards, set logos, Pokémon, sellers' photos of sold cards), for `app.js` and `sw.js`. The Settings page downloads them, and all the card data, for offline
 
-The card data isn't in this branch. It's on the `data` branch (`dex.json` with every card, `cond/<set>.json` with sales and prices by condition, `hist/<set>.json` with past prices, and `scan2.bin` with what every card looks like, for the camera, and `stamps/` with the spots that tell a stamped card from the plain one), rebuilt by `build_dex.py` in PokeSniper and replaced as a single commit each time, so daily prices never grow the repo. Card pictures are TCGplayer's, or Scrydex's or TCGdex's for the few it has none of (with the set's logo from `stamped/` drawn onto EX-era reverse holos) and Pokémon sprites are PokeAPI's.
+The card data isn't in this branch. It's on the `data` branch (`dex.json` with every card, `cond/<set>.json` with sales and prices by condition, `hist/<set>.json` with past prices, `moves.json` with what every card was worth a week to a few years ago, and `scan2.bin` with what every card looks like, for the camera, and `stamps/` with the spots that tell a stamped card from the plain one), rebuilt by `build_dex.py` in PokeSniper and replaced as a single commit each time, so daily prices never grow the repo. Card pictures are TCGplayer's, or Scrydex's or TCGdex's for the few it has none of (with the set's logo from `stamped/` drawn onto EX-era reverse holos) and Pokémon sprites are PokeAPI's.
 
 To try it on a PC: run `python build_dex.py` in PokeSniper (it writes `data/` here), then serve this folder, for example `python -m http.server 8791`, and open http://localhost:8791.
 

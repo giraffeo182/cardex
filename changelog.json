@@ -2,6 +2,20 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.35.0",
+      "date": "2026-12-26",
+      "title": "Wishlists, and the biggest gainers and fallers",
+      "notes": [
+        "New: wishlists, for cards you don't own. Open any card and tap Add to wishlist. You can have as many lists as you like, and they're on the Collection page under your portfolios.",
+        "A wishlist shows what all its cards cost, what's left to buy, how the cost has changed since you added them, and a graph. Nothing on one counts in your collection's value. When you get a card, add it to your collection as usual, and the list offers to take it off.",
+        "New: every list of cards can be sorted by Gainers or Fallers, in % or in $: a set, a Pokémon, a search, your collection, a portfolio or a wishlist. Pick how far back, from a week to since 2024, and the least a card has to be worth.",
+        "New: Gainers and fallers, at the top of the Sets page, does that for every card at once or for one era.",
+        "Cards with fewer than 5 Near Mint sales in the last 30 days are hidden there until you tap Show them, because one odd sale can make their price jump. Your own cards and your wishlists always show all of theirs.",
+        "Most Japanese cards that also came out in English have no past prices yet, so they aren't in these.",
+        "Wishlists are in your backup file. Restoring a backup from before this version keeps the wishlists you have."
+      ]
+    },
+    {
       "version": "2.34.0",
       "date": "2026-12-24",
       "title": "The scanner knows the trainer kits",

@@ -138,6 +138,10 @@ select.sort { flex: none; width: 128px; min-width: 0; text-overflow: ellipsis; h
 .card .meta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .pr { color: var(--price); font-weight: 600; flex: none; }
 .card .sub { font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .chg { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .chg span { font-weight: 500; }
+.count .link { text-decoration: underline; color: var(--text); }
+#moves select { appearance: none; -webkit-appearance: none; height: 28px; padding: 0 10px; color: var(--text); }
 .empty { padding: 40px 20px; text-align: center; color: var(--muted); }
 .more { height: 1px; }
 
@@ -387,6 +391,12 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 
 /* ---- portfolios */
 .pfs { padding: 12px 12px 4px; }
+.wls { padding-top: 4px; align-items: center; }
+.wls > span { font-size: 12.5px; color: var(--muted); flex: none; }
+.wishrow { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.wishrow > span { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.wishrow > span svg { width: 16px; height: 16px; }
+.wishrow .chips { padding: 0; }
 .pftools { padding: 0 12px; margin-top: 12px; }
 .sechead { display: flex; justify-content: space-between; align-items: end; padding-right: 12px; }
 .sechead .btn { height: 34px; padding: 0 12px; font-size: 13px; }
