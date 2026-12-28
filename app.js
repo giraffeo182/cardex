@@ -199,7 +199,17 @@ const keepDex = text => caches.open(DEX_CACHE).then(c => c.put(DATA + "dex.json"
 let opened = 0;                              // how long it took, in ms: Settings says
 if (window.Dex?.at) Dex.at.app = performance.now();
 // and what it spent that on, to find out what's slow on a phone
-const startLine = () => { const at = window.Dex?.at; return at && opened ? `<div class="note">Opening: ${[["page", at.page], ["last time's sets", at.shown], ["app", at.app], ["cards read", at.cards], ["ready", opened], ["logos", at.logos]]
+// (first the service worker's part of it: see sw.js)
+let swTimes = null;
+function askTimes() {
+  const sw = navigator.serviceWorker?.controller;
+  if (!sw) return;
+  const c = new MessageChannel();
+  c.port1.onmessage = e => { swTimes = e.data; };
+  sw.postMessage("times", [c.port2]);
+}
+const startLine = () => { const at = window.Dex?.at, nav = performance.getEntriesByType("navigation")[0], w = swTimes, on = t => t ? Math.max(1, t - performance.timeOrigin) : 0;
+  return at && opened ? `<div class="note">Opening${w ? ` (v${w.shell}${w.race ? ", race" : ""})` : ""}: ${[["asked", nav?.workerStart], ["worker up", on(w?.born)], ["got it", on(w?.asked)], ["storage", on(w?.opened)], ["found", on(w?.got)], ["answer", nav?.responseStart], ["page", at.page], ["last time's sets", at.shown], ["app", at.app], ["cards read", at.cards], ["ready", opened], ["logos", at.logos]]
   .filter(([, t]) => t).map(([k, t]) => `${k} ${(t / 1000).toFixed(2)}`).join(" · ")}</div>` : ""; };
 async function boot() {
   lastCheck = Date.now();
@@ -218,6 +228,7 @@ async function boot() {
   // the pictures that need a stamp taken off, if it wasn't known yet when they were drawn
   if (D && !UNSTAMP.size) unstamps.then(() => { if (CUR.shown.some(c => UNSTAMP.has(c.id)) || UNSTAMP.has(sheetCard?.id)) rerender(); });
   if (D) await pause(1200);                  // what you opened it for first
+  askTimes();
   checkForUpdate(!D).then(weekly);
   ccSync();
   warmKeys();

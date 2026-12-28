@@ -2,6 +2,15 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.58.2",
+      "date": "2026-12-27",
+      "title": "No waiting for the page itself",
+      "notes": [
+        "With a signal, a phone on Safari 27 or newer no longer waits for Cardex's background part to start before it shows the page. Without one it opens from what's saved, as before.",
+        "The Opening line at the bottom of Settings also says what the wait before the page was for."
+      ]
+    },
+    {
       "version": "2.58.1",
       "date": "2026-12-27",
       "title": "Opens faster on an iPhone",
