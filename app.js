@@ -197,6 +197,10 @@ async function openCache() { try { return await caches.open(DATA_CACHE); } catch
 
 const keepDex = text => caches.open(DEX_CACHE).then(c => c.put(DATA + "dex.json", new Response(text, {headers: {"content-type": "application/json"}}))).catch(() => {});
 let opened = 0;                              // how long it took, in ms: Settings says
+if (window.Dex?.at) Dex.at.app = performance.now();
+// and what it spent that on, to find out what's slow on a phone
+const startLine = () => { const at = window.Dex?.at; return at && opened ? `<div class="note">Opening: ${[["page", at.page], ["last time's sets", at.shown], ["app", at.app], ["cards read", at.cards], ["ready", opened], ["logos", at.logos]]
+  .filter(([, t]) => t).map(([k, t]) => `${k} ${(t / 1000).toFixed(2)}`).join(" · ")}</div>` : ""; };
 async function boot() {
   lastCheck = Date.now();
   let text = await window.Dex?.text, moved = false;
@@ -264,20 +268,27 @@ COND.of = new Map();                         // card id -> what its set's file s
 // it comes). null when there isn't one.
 const PATIENCE = 4e3, NO_PATIENCE = 20e3, SCANNING = 1e3;       // (somebody at a card show is waiting for a scan)
 async function dataFile(url, wait = PATIENCE, onSaved) {
-  const cache = await openCache(), saved = cache && await cache.match(url).catch(() => null);
-  let t;
+  // (neither what's saved nor saving holds up a fresh one: that cache is slow on an iPhone)
+  const kept = openCache().then(async cache => ({cache, saved: await cache?.match(url).catch(() => null)}));
+  const timers = [], after = ms => new Promise(ok => timers.push(setTimeout(ok, ms)));
   const fresh = (async () => {
     const r = await fetch(url, {cache: "no-cache"});
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const buf = await r.arrayBuffer();
-    try { if (cache) { await cache.put(url, new Response(buf.slice(0))); onSaved?.(); } } catch {}
+    const copy = new Response(buf.slice(0));
+    kept.then(async ({cache}) => { if (cache) { await cache.put(url, copy); onSaved?.(); } }).catch(() => {});
     return buf;
   })();
-  const late = new Promise((_, no) => { t = setTimeout(() => no(new Error("the connection is too slow")), saved ? wait : NO_PATIENCE); });
+  const late = (async () => {
+    await after(wait);
+    if (!(await kept).saved) await after(NO_PATIENCE - wait);
+    throw new Error("the connection is too slow");
+  })();
+  late.catch(() => {});
   try { return await Promise.race([fresh, late]); }
-  catch (e) { if (!saved) throw e; return saved.arrayBuffer(); }
-  finally { clearTimeout(t); }
+  catch (e) { const {saved} = await kept; if (!saved) throw e; return saved.arrayBuffer(); }
+  finally { timers.forEach(clearTimeout); }
 }
 function forgetConds() {
   COND.clear(); COND.of.clear(); LIVE.clear(); LIVES.clear(); CV.clear(); HIST.clear(); MV.rows = null;
@@ -515,7 +526,7 @@ function markNew() {
 function viewAbout() {
   const top = LOG.list?.[0];
   setTitle("Settings", `Cardex${top ? " " + top.version : ""}${opened ? ` · opened in ${(opened / 1000).toFixed(1)} s` : ""}`);
-  main.innerHTML = `${priceBar()}${themePanel()}${holoPanel()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>`;
+  main.innerHTML = `${priceBar()}${themePanel()}${holoPanel()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>${startLine()}`;
   drawOffline(); countOffline();
 }
 // light, dark or the device's own (Theme is in index.html)

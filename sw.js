@@ -1,14 +1,17 @@
 // Cardex's service worker: keeps the app itself (this page, its script and
-// icons) so it opens instantly and offline. It serves the saved copy and
-// fetches a fresh one behind it, so a new version shows the time after.
+// icons) so it opens instantly and offline. A new version is a new SHELL below:
+// change that with every release, or phones never get it. It shows the time after.
+// Nothing's saved while Cardex is opening: the first thing an iPhone saves makes it
+// read through every cache there is, the offline download and all its photos, and
+// everything else waits for that.
 // The card data is kept by the page (app.js), and pictures by the browser, or
 // here for good once they're downloaded (pics.js).
 importScripts("pics.js");
-const SHELL = "cardex-shell-v75";
+const SHELL = "cardex-shell-v76";
 const FILES = ["./", "index.html", "app.js", "search.js", "pics.js", "holo.js", "scan.js", "finish.bin", "more.bin", "labels.bin", "twins.bin", "words.bin", "stamped/unstamped.json", "changelog.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "stamped/ex-team-rocket-returns.webp", "stamped/ex-deoxys.webp", "stamped/ex-emerald.webp", "stamped/ex-unseen-forces.webp", "stamped/ex-delta-species.webp", "stamped/ex-legend-maker.webp", "stamped/ex-holon-phantoms.webp", "stamped/ex-crystal-guardians.webp", "stamped/ex-dragon-frontiers.webp", "stamped/ex-power-keepers.webp"];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, {cache: "reload"})))).then(() => self.skipWaiting()));
+  e.waitUntil(new Promise(ok => setTimeout(ok, 4000)).then(() => caches.open(SHELL)).then(c => c.addAll(FILES.map(f => new Request(f, {cache: "reload"})))).then(() => self.skipWaiting()));
 });
 // The files that aren't in FILES, because not everybody needs them: a new version
 // keeps the ones the last one had
@@ -37,8 +40,9 @@ self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.includes("/data/")) return;
   e.respondWith(caches.open(SHELL).then(async cache => {
     const saved = await cache.match(e.request, {ignoreSearch: true});
-    const fresh = fetch(e.request).then(r => { if (r.ok) cache.put(e.request, r.clone()); return r; });
-    if (saved) { e.waitUntil(fresh.catch(() => {})); return saved; }
-    return fresh;
+    if (saved) return saved;
+    const r = await fetch(e.request);
+    if (r.ok) e.waitUntil(cache.put(e.request, r.clone()).catch(() => {}));
+    return r;
   }));
 });

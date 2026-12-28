@@ -30,6 +30,10 @@ window.Dex = {
   cache: "cardex-dex",
 };
 Dex.text = (async () => (await (await caches.open(Dex.cache)).match(Dex.data + "dex.json"))?.text() ?? null)().catch(() => null);
+// when each part of opening was done, in ms: Settings says (startLine in app.js)
+Dex.at = {page: performance.now()};
+Dex.text.then(() => { Dex.at.cards = performance.now(); });
+document.addEventListener("load", e => { if (e.target.closest?.(".slogo") && performance.now() < 15e3) Dex.at.logos = performance.now(); }, true);
 </script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -597,6 +601,7 @@ try {
     document.querySelector(`[data-lang="${s.lang}"]`).classList.add("on");
     document.querySelector("[data-tab=sets]").classList.add("on");
     window.First = s;
+    requestAnimationFrame(() => setTimeout(() => { Dex.at.shown = performance.now(); }));
   }
 } catch {}
 </script>

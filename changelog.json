@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.58.1",
+      "date": "2026-12-27",
+      "title": "Opens faster on an iPhone",
+      "notes": [
+        "Cardex no longer saves its own files again every time it opens. On an iPhone that meant reading through every photo and download you've saved, each time.",
+        "Prices on a card's page and in your collection show as soon as they arrive, without waiting to be saved first.",
+        "The bottom of Settings says what opening Cardex spent its time on, in seconds."
+      ]
+    },
+    {
       "version": "2.58.0",
       "date": "2026-12-27",
       "title": "Opens faster",
