@@ -9,8 +9,7 @@
 // The card data is kept by the page (app.js), and pictures by the browser, or
 // here for good once they're downloaded (pics.js).
 importScripts("pics.js");
-const V = 78, SHELL = "cardex-shell-v" + V, KEPT = "cardex-parts";
-const T = {shell: V, born: performance.timeOrigin || Date.now()};        // when it did what, for Settings (startLine in app.js)
+const V = 79, SHELL = "cardex-shell-v" + V, KEPT = "cardex-parts";
 const FILES = ["./", "index.html", `app.js?v=${V}`, `search.js?v=${V}`, `pics.js?v=${V}`, `holo.js?v=${V}`, "scan.js", "stamped/unstamped.json", "changelog.json", "manifest.webmanifest"];
 const PARTS = {"finish.bin": 1, "more.bin": 1, "labels.bin": 1, "twins.bin": 1, "words.bin": 1, "icon-192.png": 1, "icon-512.png": 1, "apple-touch-icon.png": 1,
   "stamped/ex-team-rocket-returns.webp": 1, "stamped/ex-deoxys.webp": 1, "stamped/ex-emerald.webp": 1, "stamped/ex-unseen-forces.webp": 1, "stamped/ex-delta-species.webp": 1, "stamped/ex-legend-maker.webp": 1, "stamped/ex-holon-phantoms.webp": 1, "stamped/ex-crystal-guardians.webp": 1, "stamped/ex-dragon-frontiers.webp": 1, "stamped/ex-power-keepers.webp": 1};
@@ -68,20 +67,16 @@ const tidy = () => busy ||= (async () => {
 })().finally(() => { busy = null; });
 self.addEventListener("message", e => {
   if (e.data === "tidy") e.waitUntil(tidy().catch(() => {}));
-  if (e.data === "times") e.waitUntil(caches.open(KEPT).then(c => note(c, "routes-" + V)).catch(() => {}).then(race => e.ports[0]?.postMessage({...T, race: race === "on"})));
 });
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.destination === "image" && url.protocol === "https:" && url.origin !== location.origin) return e.respondWith(picture(e.request));
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.includes("/data/")) return;
-  const page = e.request.mode === "navigate", part = isPart(url);
-  if (page) { T.asked = Date.now(); T.opened = T.got = 0; }
+  const part = isPart(url);
   e.respondWith(caches.open(part ? KEPT : SHELL).then(async cache => {
-    if (page) T.opened = Date.now();
     // (a script of another version isn't the one the page wants; a part that isn't
     // here yet can still be in the last version's)
     const saved = await cache.match(e.request, {ignoreSearch: !url.searchParams.has("v")}) || (part && await caches.match(e.request, {ignoreSearch: true}));
-    if (page) T.got = Date.now();
     if (saved) return saved;
     const r = await fetch(e.request);
     if (r.ok) { const copy = r.clone(); e.waitUntil((part ? keep(cache, e.request, copy) : cache.put(e.request, copy)).catch(() => {})); }

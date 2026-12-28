@@ -196,22 +196,6 @@ function cardKey(name, num, slug, own) {
 async function openCache() { try { return await caches.open(DATA_CACHE); } catch { return null; } }
 
 const keepDex = text => caches.open(DEX_CACHE).then(c => c.put(DATA + "dex.json", new Response(text, {headers: {"content-type": "application/json"}}))).catch(() => {});
-let opened = 0;                              // how long it took, in ms: Settings says
-if (window.Dex?.at) Dex.at.app = performance.now();
-// and what it spent that on, to find out what's slow on a phone
-// (first the service worker's part of it: see sw.js)
-let swTimes = null, upState = "";
-function askTimes() {
-  const sw = navigator.serviceWorker?.controller;
-  if (!sw) return;
-  const c = new MessageChannel();
-  c.port1.onmessage = e => { swTimes = e.data; };
-  sw.postMessage("times", [c.port2]);
-  setTimeout(() => navigator.serviceWorker.controller?.postMessage("tidy"), 6000);      // (what the last update left for later)
-}
-const startLine = () => { const at = window.Dex?.at, nav = performance.getEntriesByType("navigation")[0], w = swTimes, on = t => t ? Math.max(1, t - performance.timeOrigin) : 0;
-  return at && opened ? `<div class="note">Opening${w ? ` (v${w.shell}${w.race ? ", race" : ""})` : ""}: ${[["asked", nav?.workerStart], ["worker up", on(w?.born)], ["got it", on(w?.asked)], ["storage", on(w?.opened)], ["found", on(w?.got)], ["answer", nav?.responseStart], ["page", at.page], ["last time's sets", at.shown], ["app", at.app], ["cards read", at.cards], ["ready", opened], ["logos", at.logos]]
-  .filter(([, t]) => t).map(([k, t]) => `${k} ${(t / 1000).toFixed(2)}`).join(" · ")}${upState ? ` · update ${upState}` : ""}</div>` : ""; };
 async function boot() {
   lastCheck = Date.now();
   let text = await window.Dex?.text, moved = false;
@@ -223,13 +207,13 @@ async function boot() {
   if (text) {
     // last time's Sets page gets on the screen before the work starts
     if (window.First) await new Promise(ok => { requestAnimationFrame(() => setTimeout(ok)); setTimeout(ok, 80); });
-    try { setData(JSON.parse(text)); route(); opened = performance.now(); } catch { D = null; }
+    try { setData(JSON.parse(text)); route(); } catch { D = null; }
     if (moved && D) keepDex(text);
   }
   // the pictures that need a stamp taken off, if it wasn't known yet when they were drawn
   if (D && !UNSTAMP.size) unstamps.then(() => { if (CUR.shown.some(c => UNSTAMP.has(c.id)) || UNSTAMP.has(sheetCard?.id)) rerender(); });
   if (D) await pause(1200);                  // what you opened it for first
-  askTimes();
+  setTimeout(() => navigator.serviceWorker?.controller?.postMessage("tidy"), 6000);      // (what the last update left for later: sw.js)
   checkForUpdate(!D).then(weekly);
   ccSync();
   warmKeys();
@@ -537,8 +521,8 @@ function markNew() {
 }
 function viewAbout() {
   const top = LOG.list?.[0];
-  setTitle("Settings", `Cardex${top ? " " + top.version : ""}${opened ? ` · opened in ${(opened / 1000).toFixed(1)} s` : ""}`);
-  main.innerHTML = `${priceBar()}${themePanel()}${holoPanel()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>${startLine()}`;
+  setTitle("Settings", top ? `Cardex ${top.version}` : "Cardex");
+  main.innerHTML = `${priceBar()}${themePanel()}${holoPanel()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>`;
   drawOffline(); countOffline();
 }
 // light, dark or the device's own (Theme is in index.html)
@@ -4211,8 +4195,6 @@ if ("serviceWorker" in navigator && !LOCAL) {
   const sw = navigator.serviceWorker, had = !!sw.controller;
   let looked = Date.now();
   sw.register("sw.js").then(reg => {
-    const follow = w => { if (!w) return; upState = w.state; w.addEventListener("statechange", () => { upState = w.state === "redundant" ? "failed" : w.state === "activated" ? "" : w.state; }); };
-    follow(reg.installing); reg.addEventListener("updatefound", () => follow(reg.installing));
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - looked > 36e5) { looked = Date.now(); reg.update().catch(() => {}); } });
   }).catch(() => {});
   sw.addEventListener("controllerchange", () => { if (had && CUR.kind !== "scan" && !OFF.job) toast("Cardex has an update", () => location.reload(), "Restart"); }, {once: true});

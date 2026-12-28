@@ -2,6 +2,14 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.58.4",
+      "date": "2026-12-27",
+      "title": "Tidier Settings",
+      "notes": [
+        "The opening times are gone from Settings, now that Cardex opens fast."
+      ]
+    },
+    {
       "version": "2.58.3",
       "date": "2026-12-27",
       "title": "Updates that arrive",
