@@ -18,13 +18,15 @@
 const REPO = "giraffeo182/cardex";
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 const DATA = LOCAL ? "data/" : `https://raw.githubusercontent.com/${REPO}/data/`;
-const DATA_CACHE = "cardex-data";
+const DATA_CACHE = "cardex-data", DEX_CACHE = "cardex-dex";      // (dex.json has its own: see index.html)
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const fold = s => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2019`]/g, "'").toLowerCase();
-const money = v => v == null ? "—" : "$" + v.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+// (one of each, made once: making them is the slow part)
+const CENTS = new Intl.NumberFormat("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}), DAY = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", year: "numeric"});
+const money = v => v == null ? "—" : "$" + CENTS.format(v);
 const signed = v => v == null ? "—" : `${v > 0.004 ? "+" : v < -0.004 ? "−" : ""}${money(Math.abs(v))}`;
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 const store = {
@@ -46,7 +48,7 @@ const sprite = n => `${SPRITES}/${n}.png`;
 const artwork = n => `${SPRITES}/other/official-artwork/${n}.png`;
 const dexNo = n => "#" + String(n).padStart(4, "0");
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
-const day = iso => iso?.length === 4 ? iso : iso ? new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString("en-US", {month: "short", day: "numeric", year: "numeric"}) : "";
+const day = iso => { if (!iso || iso.length === 4) return iso || ""; const d = new Date(iso.length === 10 ? iso + "T12:00:00" : iso); return isNaN(d) ? "Invalid Date" : DAY.format(d); };
 const ICON = {
   search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>`,
   x: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
@@ -94,16 +96,23 @@ const OPT = Object.assign({variants: false, balls: true, reprints: false, ntl: f
 let D = null;
 let lastCheck = 0;
 
+class Card {
+  #own; #key;
+  constructor(r, i, doc, set) {
+    this.i = i; this.name = r[0]; this.num = r[1]; this.r = doc.rar[r[2]] ?? ""; this.id = r[3]; this.set = set; this.p = r[5] ?? null; this.dex = r[6] || [];
+    this.v = r[7] >= 0 ? doc.var[r[7]] : ""; this.of = r[8] ?? -1; this.ntl = !!r[9]; this.date = r[10] || set.date;
+    this.k = r[12] || 0;                     // what kind of price: see KIND
+    this.x = doc.ext?.[r[3]] || null;        // one in neither English nor Japanese: its languages, picture, where its price is from
+    this.#own = r[11];
+    this.fin = this.only = undefined;        // (setData puts these in: quicker when they're here from the start)
+  }
+  // worked out when it's asked for: all of them at once is slow
+  get key() { return this.#key ??= cardKey(this.name, this.num, this.set.slug, this.#own); }
+}
 function setData(doc) {
   const sets = doc.sets.map((s, i) => ({...s, i}));
   const bySlug = new Map(sets.map(s => [s.slug, s]));
-  const cards = doc.cards.map((r, i) => ({
-    i, name: r[0], num: r[1], r: doc.rar[r[2]] ?? "", id: r[3], set: sets[r[4]], p: r[5] ?? null, dex: r[6] || [],
-    v: r[7] >= 0 ? doc.var[r[7]] : "", of: r[8] ?? -1, ntl: !!r[9], date: r[10] || "",
-    k: r[12] || 0,                           // what kind of price: see KIND
-    x: doc.ext?.[r[3]] || null,              // one in neither English nor Japanese: its languages, picture, where its price is from
-    key: cardKey(r[0], r[1], sets[r[4]].slug, r[11]),
-  }));
+  const cards = doc.cards.map((r, i) => new Card(r, i, doc, sets[r[4]]));
   // the ones that come as more than one version, reverse holo or 1st Edition
   // say: [[letter, price]...], the one the card's own price is for first
   for (let f = doc.fin?.c || [], k = 0, i = 0; k < f.length;) {
@@ -120,12 +129,10 @@ function setData(doc) {
   for (let n = 0, all = doc.pics?.own || []; n < all.length; n += 2) cards[all[n]].own = all[n + 1];
   for (const i of doc.pics?.like || []) cards[i].like = true;
   for (let n = 0, all = doc.jpn?.same || []; n < all.length; n += 2) for (const i of all[n]) same.set(i, same.has(i) ? [...same.get(i), ...all[n + 1]] : all[n + 1]);
-  const bySet = sets.map(() => []), byDex = new Map(), repsOf = new Map(), byId = new Map(), byKey = new Map();
+  const bySet = sets.map(() => []), byDex = new Map(), repsOf = new Map(), byId = new Map();
   for (const c of cards) {
     bySet[c.set.i].push(c);
     byId.set(c.id, c);
-    byKey.set(c.key, c);
-    if (!c.date) c.date = c.set.date;
     for (const n of c.dex) { if (!byDex.has(n)) byDex.set(n, []); byDex.get(n).push(c); }
     if (c.of >= 0) { if (!repsOf.has(c.of)) repsOf.set(c.of, []); repsOf.get(c.of).push(c); }
   }
@@ -152,7 +159,8 @@ function setData(doc) {
   }
   const mons = new Map();
   for (const g of doc.gens) for (const [n, name, count] of g.mons) mons.set(n, {n, name, count, gen: g.gen, region: g.region});
-  D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, byKey, mons, same, japan, prints, cameos, pictured, gens: doc.gens, eras: doc.eras};
+  D = {raw: doc, sets, bySlug, cards, bySet, byDex, repsOf, byId, mons, same, japan, prints, cameos, pictured, gens: doc.gens, eras: doc.eras,
+    get byKey() { const m = new Map(cards.map(c => [c.key, c])); Object.defineProperty(this, "byKey", {value: m}); return m; }};
   applyMyPrices();
   ownersLists();
   Search.use(D);
@@ -187,15 +195,39 @@ function cardKey(name, num, slug, own) {
 
 async function openCache() { try { return await caches.open(DATA_CACHE); } catch { return null; } }
 
+const keepDex = text => caches.open(DEX_CACHE).then(c => c.put(DATA + "dex.json", new Response(text, {headers: {"content-type": "application/json"}}))).catch(() => {});
+let opened = 0;                              // how long it took, in ms: Settings says
 async function boot() {
-  await Promise.race([unstamps, new Promise(ok => setTimeout(ok, 700))]);
-  const cache = await openCache();
-  const hit = cache && await cache.match(DATA + "dex.json").catch(() => null);
-  if (hit) {
-    try { setData(await hit.json()); route(); } catch { D = null; }
+  lastCheck = Date.now();
+  let text = await window.Dex?.text, moved = false;
+  if (!text) {
+    // up to 2.57 it was in with everything else
+    const old = await (await openCache())?.match(DATA + "dex.json").catch(() => null);
+    text = await old?.text().catch(() => null); moved = !!text;
   }
+  if (text) {
+    // last time's Sets page gets on the screen before the work starts
+    if (window.First) await new Promise(ok => { requestAnimationFrame(() => setTimeout(ok)); setTimeout(ok, 80); });
+    try { setData(JSON.parse(text)); route(); opened = performance.now(); } catch { D = null; }
+    if (moved && D) keepDex(text);
+  }
+  // the pictures that need a stamp taken off, if it wasn't known yet when they were drawn
+  if (D && !UNSTAMP.size) unstamps.then(() => { if (CUR.shown.some(c => UNSTAMP.has(c.id)) || UNSTAMP.has(sheetCard?.id)) rerender(); });
+  if (D) await pause(1200);                  // what you opened it for first
   checkForUpdate(!D).then(weekly);
   ccSync();
+  warmKeys();
+}
+// every card's key, a few at a time, so the first look at the collection doesn't wait for them
+async function warmKeys() {
+  const of = D;
+  for (let i = 0; of && of === D && i < of.cards.length; i += 2000) { for (const c of of.cards.slice(i, i + 2000)) c.key; await pause(30); }
+}
+// dex.json says at its start and its end which one it is, so the one that's
+// here already isn't read all over again
+function sameDex(text) {
+  const [, catalog, prices] = /"catalog":"([^"]*)","prices":"([^"]*)"/.exec(text.slice(0, 300)) || [], rev = /"rev":"([^"]*)"/.exec(text.slice(-200))?.[1];
+  return !!D && !!rev && catalog === D.raw.catalog && prices === D.raw.prices && rev === D.raw.rev;
 }
 // bust: skip GitHub's few-minute cache too, for right after a refresh.
 // Says whether new data came in.
@@ -205,11 +237,11 @@ async function checkForUpdate(first, bust) {
     const r = await fetch(DATA + "dex.json" + (bust ? `?t=${Date.now()}` : ""), {cache: "no-cache"});
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const text = await r.text();
+    if (sameDex(text)) { if (bust) forgetConds(); return false; }
     const doc = JSON.parse(text);
     if (D && doc.prices === D.raw.prices && doc.catalog === D.raw.catalog && doc.rev === D.raw.rev) { if (bust) forgetConds(); return false; }
     const newPrices = D && doc.prices !== D.raw.prices;
-    const cache = await openCache();
-    cache?.put(DATA + "dex.json", new Response(text, {headers: {"content-type": "application/json"}})).catch(() => {});
+    keepDex(text);
     const had = !!D;
     setData(doc);
     forgetConds();
@@ -385,7 +417,8 @@ function draw(r) {
   if (m) {
     while (CUR.drawn < Math.min(m.drawn, CUR.shown.length)) drawMore();
     requestAnimationFrame(() => window.scrollTo(0, m.y));
-  } else window.scrollTo(0, 0);
+  } else if (!CUR.kept) window.scrollTo(0, 0);
+  CUR.kept = false; window.First = null;
 }
 function setTitle(t, sub = "") { $("#title").textContent = t; $("#subtitle").textContent = sub; document.title = t === "Cardex" ? t : `${t} · Cardex`; }
 
@@ -412,12 +445,25 @@ const isMain = s => !!s.logo || (s.count >= 100 && s.era !== "Other Promos & Rep
 // or two each, so they're only on Search, under Language exclusives
 const SETLANGS = [["en", "EN", "English"], ["jp", "JP", "Japanese"]];
 const langOf = s => s.ww ? "" : s.jp ? "jp" : "en";
+// what the Sets page looks like, for index.html to show at once next time
+let firstT = 0;
+function keepFirst(page) {
+  clearTimeout(firstT);
+  firstT = setTimeout(() => { const s = JSON.stringify(page); try { if (localStorage.getItem("cardex.first") !== s) localStorage.setItem("cardex.first", s); } catch {} }, 1000);
+}
 function viewSets() {
   const n = D.cards.length, at = D.raw.prices || D.raw.catalog;
   setTitle("Cardex", `${n.toLocaleString()} cards · ${D.sets.length} sets${at ? " · prices " + day(at) : ""}`);
   const f = CUR.f = MEM.get(CUR.path)?.f || {q: "", lang: SETLANGS.find(([k]) => k === store.get("setLang", "en"))?.[0] || "en"};
-  main.innerHTML = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}<div class="slang" id="setlang" role="group" aria-label="Language">${SETLANGS.map(([k, t, name]) => `<button data-lang="${k}" aria-label="${name}">${t}</button>`).join("")}</div></div></div><div id="sets"></div>`;
-  const list = $("#sets");
+  const tools = `<div class="tools"><div class="row">${searchBox("Find a set", f.q)}<div class="slang" id="setlang" role="group" aria-label="Language">${SETLANGS.map(([k, t, name]) => `<button data-lang="${k}" aria-label="${name}">${t}</button>`).join("")}</div></div></div>`;
+  // last time's is on the screen already (index.html): what's the same in it stays,
+  // with how far down you are and what you've typed
+  const last = window.First?.tools === tools && $("#sets") ? window.First : null;
+  if (last) { CUR.kept = true; f.q = $(".tools input").value; $(".tools .clear").classList.toggle("hidden", !f.q); }
+  else main.innerHTML = tools + `<div id="sets"></div>`;
+  const list = $("#sets"), sub = $("#subtitle").textContent;
+  let shown = last?.list;
+  const show = html => { if (html !== shown) list.innerHTML = shown = html; };
   const tile = s => `<a class="stile" href="#/set/${esc(s.slug)}">
       <div class="slogo">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy">` : `<span>${esc(s.code || "")}</span>`}</div>
       <div class="sname">${esc(s.name)}</div>
@@ -431,17 +477,18 @@ function viewSets() {
     const era = (title, inside) => `<section class="era"><h2>${esc(title)}</h2>${inside}</section>`, tall = s => `<div class="sgrid bare tall">${s.map(tile).join("")}</div>`;
     if (!here.length) {
       const [, , name] = SETLANGS.find(([k]) => k === f.lang);
-      list.innerHTML = `<div class="empty">No ${name} sets match.</div><div class="try">${SETLANGS.map(([k, , t]) => [k, t, found.filter(s => langOf(s) === k).length]).filter(([, , n]) => n)
-        .map(([k, t, n]) => `<button class="chip" data-lang="${k}">${t}<span class="n">${n}</span></button>`).join("")}</div>`;
-    } else if (f.lang === "jp") list.innerHTML = [...by(s => s.date.slice(0, 4) || "No date")].map(([y, s]) => era(y, tall(s))).join("");
+      show(`<div class="empty">No ${name} sets match.</div><div class="try">${SETLANGS.map(([k, , t]) => [k, t, found.filter(s => langOf(s) === k).length]).filter(([, , n]) => n)
+        .map(([k, t, n]) => `<button class="chip" data-lang="${k}">${t}<span class="n">${n}</span></button>`).join("")}</div>`);
+    } else if (f.lang === "jp") show([...by(s => s.date.slice(0, 4) || "No date")].map(([y, s]) => era(y, tall(s))).join(""));
     else {
       // sets with a logo by era, then the rest (promos, kits, reprint groups)
       const eras = D.eras.filter(e => !e.jp).map(e => ({name: e.name, sets: e.sets.map(i => D.sets[i]).filter(ok)}));
       const main_ = eras.map(e => [e, e.sets.filter(isMain)]).filter(([, s]) => s.length);
       const more = eras.map(e => [e, e.sets.filter(s => !isMain(s))]).filter(([, s]) => s.length);
-      list.innerHTML = main_.map(([e, s]) => era(e.name, `<div class="sgrid">${s.map(tile).join("")}</div>`)).join("") +
-        (more.length ? era("Promos, kits & reprints", more.map(([e, s]) => `<h3>${esc(e.name)}</h3><div class="sgrid bare">${s.map(tile).join("")}</div>`).join("")) : "");
+      show(main_.map(([e, s]) => era(e.name, `<div class="sgrid">${s.map(tile).join("")}</div>`)).join("") +
+        (more.length ? era("Promos, kits & reprints", more.map(([e, s]) => `<h3>${esc(e.name)}</h3><div class="sgrid bare">${s.map(tile).join("")}</div>`).join("")) : ""));
     }
+    if (!f.q) keepFirst({tools, list: shown, lang: f.lang, sub});
   };
   main.onclick = e => {
     const b = e.target.closest("[data-lang]");
@@ -467,7 +514,7 @@ function markNew() {
 }
 function viewAbout() {
   const top = LOG.list?.[0];
-  setTitle("Settings", top ? `Cardex ${top.version}` : "Cardex");
+  setTitle("Settings", `Cardex${top ? " " + top.version : ""}${opened ? ` · opened in ${(opened / 1000).toFixed(1)} s` : ""}`);
   main.innerHTML = `${priceBar()}${themePanel()}${holoPanel()}${ccPanel()}<div class="panel" id="slabpanel">${slabPanelIn()}</div>${backupPanel()}<h2 class="sec">Offline</h2><div id="offline"></div>`;
   drawOffline(); countOffline();
 }

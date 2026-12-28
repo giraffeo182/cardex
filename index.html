@@ -21,6 +21,15 @@ window.Theme = {
 Theme.apply();
 Theme.device.addEventListener("change", () => Theme.apply());
 document.addEventListener("visibilitychange", () => Theme.apply());
+// The card data starts loading here, before the scripts do. It has a cache to
+// itself: an iPhone reads through everything in a cache before it hands over the
+// first thing, so next to the offline download (1,500 files) it took seconds.
+// text: null when it isn't saved there
+window.Dex = {
+  data: /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) ? "data/" : "https://raw.githubusercontent.com/giraffeo182/cardex/data/",
+  cache: "cardex-dex",
+};
+Dex.text = (async () => (await (await caches.open(Dex.cache)).match(Dex.data + "dex.json"))?.text() ?? null)().catch(() => null);
 </script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -577,6 +586,20 @@ body:has(#arrbar) .toast { bottom: calc(var(--bot) + 138px); }
   <a href="#/col" data-tab="col"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="3" width="12" height="16" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h9"/></svg>Collection</a>
 </nav>
 <div class="sheet hidden" id="sheet"></div>
+<script>
+// The Sets page as it was last time (keepFirst in app.js), to look at while the
+// cards load: app.js then leaves it as it is if nothing in it changed
+try {
+  const s = /^(#\/?(sets)?)?$/.test(location.hash) && JSON.parse(localStorage.getItem("cardex.first"));
+  if (s) {
+    document.getElementById("main").innerHTML = s.tools + `<div id="sets">${s.list}</div>`;
+    document.getElementById("subtitle").textContent = s.sub;
+    document.querySelector(`[data-lang="${s.lang}"]`).classList.add("on");
+    document.querySelector("[data-tab=sets]").classList.add("on");
+    window.First = s;
+  }
+} catch {}
+</script>
 <script src="search.js"></script>
 <script src="pics.js"></script>
 <script src="holo.js"></script>

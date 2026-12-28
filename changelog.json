@@ -2,6 +2,17 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.58.0",
+      "date": "2026-12-27",
+      "title": "Opens faster",
+      "notes": [
+        "Cardex opens to the Sets page right away, as it was last time, and fills in anything new a moment later.",
+        "The card data no longer waits on your offline download. On an iPhone, everything you'd downloaded was read through before the first card could show.",
+        "The check for new prices waits until the page is up, and skips the work when there are none.",
+        "Settings says how long Cardex took to open, at the top."
+      ]
+    },
+    {
       "version": "2.57.0",
       "date": "2026-12-26",
       "title": "Poké Ball and Master Ball cards, and better holos",
