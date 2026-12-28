@@ -2,6 +2,16 @@
   "_comment": "Cardex's versions, newest first. The app shows the top one's version and this list on its What's new page. Add an entry at the top for every change.",
   "versions": [
     {
+      "version": "2.58.3",
+      "date": "2026-12-27",
+      "title": "Updates that arrive",
+      "notes": [
+        "An update of Cardex only downloads what changed, a fraction of what it was, so it's in within seconds. Before, closing Cardex too soon made it start over.",
+        "When an update is ready, Cardex says so, with a button to restart into it.",
+        "Cardex also looks for updates when you come back to it after an hour, not only when it starts."
+      ]
+    },
+    {
       "version": "2.58.2",
       "date": "2026-12-27",
       "title": "No waiting for the page itself",

@@ -200,17 +200,18 @@ let opened = 0;                              // how long it took, in ms: Setting
 if (window.Dex?.at) Dex.at.app = performance.now();
 // and what it spent that on, to find out what's slow on a phone
 // (first the service worker's part of it: see sw.js)
-let swTimes = null;
+let swTimes = null, upState = "";
 function askTimes() {
   const sw = navigator.serviceWorker?.controller;
   if (!sw) return;
   const c = new MessageChannel();
   c.port1.onmessage = e => { swTimes = e.data; };
   sw.postMessage("times", [c.port2]);
+  setTimeout(() => navigator.serviceWorker.controller?.postMessage("tidy"), 6000);      // (what the last update left for later)
 }
 const startLine = () => { const at = window.Dex?.at, nav = performance.getEntriesByType("navigation")[0], w = swTimes, on = t => t ? Math.max(1, t - performance.timeOrigin) : 0;
   return at && opened ? `<div class="note">Opening${w ? ` (v${w.shell}${w.race ? ", race" : ""})` : ""}: ${[["asked", nav?.workerStart], ["worker up", on(w?.born)], ["got it", on(w?.asked)], ["storage", on(w?.opened)], ["found", on(w?.got)], ["answer", nav?.responseStart], ["page", at.page], ["last time's sets", at.shown], ["app", at.app], ["cards read", at.cards], ["ready", opened], ["logos", at.logos]]
-  .filter(([, t]) => t).map(([k, t]) => `${k} ${(t / 1000).toFixed(2)}`).join(" · ")}</div>` : ""; };
+  .filter(([, t]) => t).map(([k, t]) => `${k} ${(t / 1000).toFixed(2)}`).join(" · ")}${upState ? ` · update ${upState}` : ""}</div>` : ""; };
 async function boot() {
   lastCheck = Date.now();
   let text = await window.Dex?.text, moved = false;
@@ -4204,6 +4205,17 @@ function toast(text, undo, label = "Undo") {
   setTimeout(() => t.remove(), undo ? 4000 : Math.max(2400, text.length * 55));
 }
 
-if ("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("sw.js").catch(() => {});
+// A new version comes in while you're using the last one. It's looked for when Cardex
+// opens, and when you come back to it an hour later
+if ("serviceWorker" in navigator && !LOCAL) {
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  let looked = Date.now();
+  sw.register("sw.js").then(reg => {
+    const follow = w => { if (!w) return; upState = w.state; w.addEventListener("statechange", () => { upState = w.state === "redundant" ? "failed" : w.state === "activated" ? "" : w.state; }); };
+    follow(reg.installing); reg.addEventListener("updatefound", () => follow(reg.installing));
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - looked > 36e5) { looked = Date.now(); reg.update().catch(() => {}); } });
+  }).catch(() => {});
+  sw.addEventListener("controllerchange", () => { if (had && CUR.kind !== "scan" && !OFF.job) toast("Cardex has an update", () => location.reload(), "Restart"); }, {once: true});
+}
 boot();
 loadChangelog();
